@@ -261,6 +261,16 @@ tr:hover .ed,.ed:focus-visible{border-color:var(--line2);color:var(--ink2)}
 .ed-row input{flex:1;min-width:120px;padding:3px 7px}
 .ed-row button{padding:3px 8px}
 .qa{padding:0 6px;font-size:10px;margin-left:6px;opacity:0}
+.qf-dev{margin-left:auto;max-width:48%;font:inherit;font-size:12px;padding:3px 6px}.qpanel h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.qdev{padding:0 6px;font-size:10px;margin-left:6px}
+/* wide panel (computer): one lookup per line, in columns: time | website | device | result */
+.qfeed{container-type:inline-size}
+@container (min-width:760px){
+  .qrow{grid-template-columns:76px minmax(0,1fr) minmax(170px,30%) minmax(150px,auto);gap:16px;padding:7px 4px;font-size:13px}
+  .qrow>:nth-child(1){grid-column:1}.qrow .d{grid-column:2}.qrow .c{grid-column:3;grid-row:1;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .qrow>:nth-child(3){grid-column:4;grid-row:1;text-align:right}
+  .qrow:nth-child(even){background:color-mix(in srgb,var(--ink) 3%,transparent)}
+}
 .qrow:hover .qa,.qa:focus-visible{opacity:1}
 @media (hover:none){.qa{opacity:1}}
 label.chk{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--ink2);cursor:pointer}
@@ -419,7 +429,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
       <div><dl class="kv" id="pa-stats"></dl></div>
     </div>
   </section>
-  <section class="panel c4 qpanel" data-v="pihole" data-span="pihole:5"><h2>Live DNS queries <span class="sub" id="qf-sub">Pi-hole</span></h2><div class="qfeed" id="qfeed"><p class="note">Waiting for Pi-hole…</p></div></section>
+  <section class="panel c4 qpanel" data-v="pihole" data-span="pihole:12"><h2>Live DNS queries <span class="sub" id="qf-sub">Pi-hole</span><select id="qf-dev" class="qf-dev" aria-label="Show lookups for"><option value="">All devices</option></select></h2><div class="qfeed" id="qfeed"><p class="note">Waiting for Pi-hole…</p></div></section>
 
   <!-- charts -->
   <section class="panel c8" data-v="internet">
@@ -1305,6 +1315,7 @@ function topo(){
 const PRIV_TIP="Private (randomized) Wi-Fi address. If the device is set to Rotating, this address changes over time and the device shows up again as a new entry.";
 function devices(){
   BYIP={};for(const d of DEV)if(d.ip&&d.label)BYIP[d.ip]=d.label;
+  fillQdev();
   const act=DEV.filter(d=>d.active);
   $("#bd-devices").textContent=act.length||"";
   $("#t-dev").innerHTML=`${chip("good",act.length+" online")}<div class="big">${act.length}<small>/ ${DEV.length} known</small></div><div class="meta">${act.filter(d=>isPriv(d.mac)).length} online use private addresses · ${DEV.filter(d=>d.label).length} named</div>`;
@@ -1320,6 +1331,7 @@ function devices(){
     const st=(BLK[d.mac]?`<span title="${BLK[d.mac].strong?"Lookups blocked + no address":"Lookups blocked"}">${chip("crit","Blocked")}</span> `:"")+(!d.active?chip("off","Offline"):d.ping_ok===0?chip("warn","No ping"):chip("good","Online"));
     const isNew=!d.baseline&&now-d.first_seen<86400;
     const nm=`<span class="dn ${d.label?"lab":""}">${esc(dname(d)||"—")}</span><button class="ed" data-ed="${esc(d.mac)}" title="Rename" aria-label="Rename ${esc(dname(d)||d.mac)}">✎</button>`+
+      (d.ip&&S&&S.pihole&&S.pihole.configured?`<button class="qdev" data-qdev="${esc(d.ip)}" title="Watch this device's lookups live">lookups</button>`:"")+
       (d.label&&d.name&&d.label!==d.name?`<div class="sm">${esc(d.name)}</div>`:"")+
       (d.label_hint?`<div class="hint">Same device as “${esc(d.label_hint.label)}”, with a new private address?<button data-adopt="${esc(d.mac)}">Yes, name it</button></div>`:"");
     return`<tr><td>${st}${isNew?' <span class="chip warn">new</span>':""}</td><td data-cell="${esc(d.mac)}">${nm}</td><td class="mono">${esc(d.ip||"—")}</td><td class="mono">${esc(d.mac)}</td><td>${vendorCell(d)}</td><td class="mono">${esc(d.conn||"—")}</td>${typeCell(d)}<td class="mono">${d.last_seen?ago(d.last_seen):esc(d.gw_last||"—")}</td></tr>`}).join("")||`<tr><td colspan="8" class="muted">No matching devices.</td></tr>`;
@@ -1351,7 +1363,7 @@ function editorHTML(d){
     <div class="fields"><label>Name<input class="ed-name" maxlength="40" value="${esc(d.label||"")}" placeholder="${esc(d.name||"e.g. Mom's iPhone")}"></label>
       <label>Company<input class="ed-maker" list="makers" maxlength="40" autocomplete="off" value="${esc(d.maker||"")}" placeholder="${esc(isPriv(d.mac)?"pick or type, e.g. Apple":(d.vendor_auto||d.vendor||"pick or type"))}"></label>
       <label>Type<input class="ed-type" list="dtypes" maxlength="24" value="${esc(d.dtype||"")}" placeholder="${esc(d.kind_user?"":d.kind?d.kind+" (guess)":"pick or type")}"></label>
-      <button data-save>Save</button><button data-cancel>Cancel</button><span style="flex:1"></span><span class="blkbtns">${blockBtn(d)}</span></div>
+      <button data-save>Save</button><button data-cancel>Cancel</button><span style="flex:1"></span><button class="danger" data-forget title="Remove this device from the inventory">🗑 Delete</button><span class="blkbtns">${blockBtn(d)}</span></div>
     <div class="ed-msg sm">${esc(d.mac)} · leave a box empty to go back to the automatic one · Company: type 2+ letters to search the full maker list</div></div>`;
 }
 function vendorCell(d){
@@ -1390,6 +1402,14 @@ async function setBlock(mac,action,msgEl,strong){
   if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}
   await reloadDevices();
 }
+async function forgetDevice(mac,msgEl){
+  const d=DEV.find(x=>x.mac===mac)||{mac},nm=dname(d)||mac;
+  if(!confirm(`Delete “${nm}” (${mac}) from the inventory?\n\nIts name, type and company are forgotten.`+(d.active?"\n\nIt's online right now, so it will show up again on the next scan as a new, unnamed device.":"")))return;
+  if(msgEl)msgEl.textContent="Deleting…";
+  const r=await api("/api/devices/delete",{mac});
+  if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}
+  await reloadDevices();
+}
 async function saveDevice(mac,label,type,msgEl,maker){
   const r=await api("/api/devices/label",maker===undefined?{mac,label,type}:{mac,label,type,maker});
   if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}
@@ -1399,6 +1419,7 @@ document.addEventListener("click",e=>{
   const ed=e.target.closest(".editor"),b=e.target.closest("button");if(!ed||!b)return;
   const mac=ed.dataset.mac;
   if(b.dataset.block||b.dataset.strong||b.dataset.unblock){setBlock(mac,b.dataset.unblock?"unblock":"block",ed.querySelector(".ed-msg"),!!b.dataset.strong);return}
+  if(b.hasAttribute("data-forget")){forgetDevice(mac,ed.querySelector(".ed-msg"));return}
   if(b.hasAttribute("data-save"))saveDevice(mac,ed.querySelector(".ed-name").value,ed.querySelector(".ed-type").value,ed.querySelector(".ed-msg"),ed.querySelector(".ed-maker").value);
   else if(b.hasAttribute("data-cancel")){closeEditors();redrawDevices()}
   else if(b.hasAttribute("data-blockinfo")){
@@ -1775,19 +1796,47 @@ function onFrame(f){
   }
   qfeed(ph);
 }
-let qSig="";
-function qfeed(ph){
+let qSig="",QDEV="",qTimer=null,QPH={};
+try{QDEV=localStorage.getItem("ncc-qdev")||""}catch(e){}
+const qName=q=>BYIP[q.ip]||BYIP[q.client]||q.client||q.ip||"";   // your name for the device, else Pi-hole's
+function fillQdev(){
+  const sel=$("#qf-dev");if(!sel||document.activeElement===sel)return;
+  const seen=new Set(),opts=[];
+  for(const d of DEV)if(d.ip&&(d.active||d.ip===QDEV)&&!seen.has(d.ip)){seen.add(d.ip);opts.push([d.ip,dname(d)||d.name||d.ip])}
+  if(QDEV&&!seen.has(QDEV))opts.push([QDEV,QDEV]);
+  opts.sort((a,b)=>a[1].localeCompare(b[1]));
+  const html='<option value="">All devices</option>'+opts.map(([ip,n])=>`<option value="${esc(ip)}">${esc(n)} (${esc(ip)})</option>`).join("");
+  if(sel.dataset.h!==html){sel.innerHTML=html;sel.dataset.h=html}
+  sel.value=QDEV;
+}
+function setQdev(ip){
+  QDEV=ip||"";try{QDEV?localStorage.setItem("ncc-qdev",QDEV):localStorage.removeItem("ncc-qdev")}catch(e){}
+  qSig="";lastQ=new Set();fillQdev();clearInterval(qTimer);qTimer=null;
+  if(QDEV){$("#qfeed").innerHTML='<p class="note">Loading this device\'s lookups…</p>';qPoll();qTimer=setInterval(qPoll,2000)}
+  else qfeed(QPH);
+}
+async function qPoll(){
+  if(!QDEV||document.hidden)return;
+  const ip=QDEV;
+  try{const r=await (await fetch("/api/pihole/queries?ip="+encodeURIComponent(ip),{cache:"no-store"})).json();
+    if(ip===QDEV)qfeed({...QPH,ok:r.ok,error:r.error,queries:r.queries},true)}catch(e){}
+}
+document.addEventListener("change",e=>{if(e.target.id==="qf-dev")setQdev(e.target.value)});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-qdev]");if(!b)return;
+  setQdev(b.dataset.qdev);location.hash="#/pihole";setTimeout(()=>$("#qfeed").closest("section").scrollIntoView({behavior:"smooth"}),120)});
+function qfeed(ph,mine){
+  if(!mine){QPH=ph||{};if(QDEV){if(!qTimer){qPoll();qTimer=setInterval(qPoll,2000)}return}}
   if(!S||!S.pihole.configured){$("#qfeed").innerHTML='<p class="note">Pi-hole is not linked yet.</p>';return}
   if(!ph.ok){$("#qfeed").innerHTML=`<p class="note">Pi-hole not answering${ph.error?" ("+esc(ph.error)+")":""}.</p>`;return}
   if(!ph.queries){$("#qfeed").innerHTML='<p class="note">The live query feed needs Pi-hole v6.</p>';return}
-  const sig=ph.queries.map(q=>q.t+q.domain+q.status).join("|")+!!S.pihole.lists;
+  const sig=ph.queries.map(q=>q.t+q.domain+q.status+qName(q)).join("|")+!!S.pihole.lists;
   if(sig===qSig){$("#qf-sub").textContent=`${ph.qpm!=null?ph.qpm+" / min · ":""}${ph.pct!=null?Number(ph.pct).toFixed(1)+"% blocked today":""}`;return}
   qSig=sig;  // redraw only when there's a new query, so the allow/block buttons don't get replaced every second
   const seen=new Set();
   const ed=S.pihole.lists;
   $("#qfeed").innerHTML=ph.queries.map(q=>{const id=q.t+q.domain;seen.add(id);
     const qa=ed&&q.domain?`<button class="qa" data-qd="${esc(q.domain)}" data-ql="${q.blocked?"allow":"deny"}" title="${q.blocked?"Allow":"Block"} ${esc(q.domain)}">${q.blocked?"allow":"block"}</button>`:"";
-    return`<div class="qrow ${q.blocked?"blk":""} ${lastQ.size&&!lastQ.has(id)?"fresh":""}"><span class="muted">${new Date(q.t*1000).toLocaleTimeString([], {hour12:false})}</span><span class="d" title="${esc(q.domain)}">${esc(q.domain)}</span><span class="${q.blocked?"":"muted"}" style="${q.blocked?"color:var(--serious)":""}">${q.blocked?"✖ blocked":esc((q.status||"").toLowerCase())}${qa}</span><span class="c">${esc(BYIP[q.client]||q.client)} · ${esc(q.type)}${q.ms!=null?" · "+q.ms+" ms":""}</span></div>`}).join("")||'<p class="note">No queries yet.</p>';
+    return`<div class="qrow ${q.blocked?"blk":""} ${lastQ.size&&!lastQ.has(id)?"fresh":""}"><span class="muted">${new Date(q.t*1000).toLocaleTimeString([], {hour12:false})}</span><span class="d" title="${esc(q.domain)}">${esc(q.domain)}</span><span class="${q.blocked?"":"muted"}" style="${q.blocked?"color:var(--serious)":""}">${q.blocked?"✖ blocked":esc((q.status||"").toLowerCase())}${qa}</span><span class="c">${esc(qName(q))} · ${esc(q.type)}${q.ms!=null?" · "+q.ms+" ms":""}</span></div>`}).join("")||`<p class="note">${QDEV?"No lookups from this device yet. It may be asleep, or using a different address.":"No queries yet."}</p>`;
   lastQ=seen;$("#qf-sub").textContent=`${ph.qpm!=null?ph.qpm+" / min · ":""}${ph.pct!=null?Number(ph.pct).toFixed(1)+"% blocked today":""}`;
 }
 function liveStart(){if(ES)return;ES=new EventSource("/api/live");ES.onmessage=e=>onFrame(JSON.parse(e.data));

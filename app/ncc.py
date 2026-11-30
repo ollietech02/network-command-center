@@ -100,7 +100,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "1.8"  # 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))
+VERSION = "1.9"  # 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -993,6 +993,23 @@ def set_device(mac, label, dtype=False, maker=False):
     return {"ok": True, "mac": mac, "label": row["label"], "type": row["dtype"], "maker": row["maker"]}
 
 
+def delete_device(mac):
+    """Forget a device from the inventory (it comes back as new if it's still on the network)."""
+    mac = str(mac).lower()
+    if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+        raise ValueError("bad MAC address")
+    with db() as c:
+        row = c.execute("SELECT label, name FROM devices WHERE mac=?", (mac,)).fetchone()
+        if not row:
+            raise ValueError("unknown device")
+        c.execute("DELETE FROM devices WHERE mac=?", (mac,))
+    with LOCK:
+        STATE["devices"] = [r for r in STATE["devices"] if r["mac"] != mac]
+        hint_rows(STATE["devices"])
+    event("info", "inventory", f"Removed from inventory: {row['label'] or row['name'] or 'unnamed'} ({mac}).", False)
+    return {"ok": True, "mac": mac}
+
+
 def maker_search(q):
     """Company names from the local IEEE list containing q (for the Company picker)."""
     q = str(q).strip().lower()[:40]
@@ -1123,9 +1140,18 @@ class PiHole:
     def recent_queries(self, n=20):
         if self.ver != 6:
             return None
-        q = self.v6(f"/api/queries?length={int(n)}").get("queries", [])
+        return self._shape(self.v6(f"/api/queries?length={int(n)}").get("queries", []))
+
+    def client_queries(self, ip, n=100):
+        """Recent lookups from one device (its address), newest first."""
+        if self.ver != 6:
+            return None
+        return self._shape(self.v6(f"/api/queries?length={int(n)}&client_ip={urllib.request.quote(ip, safe='')}").get("queries", []))
+
+    def _shape(self, q):
         return [{"t": x.get("time"), "domain": x.get("domain"), "type": x.get("type"),
                  "client": (x.get("client") or {}).get("name") or (x.get("client") or {}).get("ip"),
+                 "ip": (x.get("client") or {}).get("ip"),
                  "status": x.get("status"), "blocked": bool(self.BLOCKED_RX.search(x.get("status") or "")),
                  "ms": round((x.get("reply") or {}).get("time", 0) * 1000, 1) if (x.get("reply") or {}).get("time") is not None else None}
                 for x in q]
@@ -1251,9 +1277,11 @@ class AdGuardHome:
         x = self.stats()
         return {k: x[k] for k in ("total", "blocked", "pct", "blocking", "timer")}
 
-    def recent_queries(self, n=20):
+    def recent_queries(self, n=20, ip=None):
         out = []
-        for x in self._req(f"/control/querylog?limit={int(n)}").get("data", []):
+        for x in self._req(f"/control/querylog?limit={int(n)}" + (f"&search={urllib.request.quote(ip, safe='')}" if ip else "")).get("data", []):
+            if ip and x.get("client") != ip:
+                continue
             t = re.sub(r"(\.\d{6})\d+", r"\1", x.get("time") or "").replace("Z", "+00:00")
             try:
                 ts = datetime.fromisoformat(t).timestamp()
@@ -1261,10 +1289,13 @@ class AdGuardHome:
                 ts = None
             reason = x.get("reason") or ""
             out.append({"t": ts, "domain": (x.get("question") or {}).get("name"), "type": (x.get("question") or {}).get("type"),
-                        "client": (x.get("client_info") or {}).get("name") or x.get("client"), "status": reason,
+                        "client": (x.get("client_info") or {}).get("name") or x.get("client"), "ip": x.get("client"), "status": reason,
                         "blocked": reason.startswith("Filtered") and reason != "FilteredSafeSearch",
                         "ms": float(x["elapsedMs"]) if x.get("elapsedMs") else None})
         return out
+
+    def client_queries(self, ip, n=100):
+        return self.recent_queries(n, ip)
 
     def leases(self):
         d = self._req("/control/dhcp/status")
@@ -3556,6 +3587,17 @@ class H(BaseHTTPRequestHandler):
                 return self._send(200, blocked_by_device())
             except Exception as e:
                 return self._send(502, {"clients": [], "error": type(e).__name__})
+        if path == "/api/pihole/queries":  # live lookups for one device (read-only, same data as the live feed)
+            try:
+                ip = str(ipaddress.ip_address(urllib.request.unquote(q.get("ip", "")).strip()))
+            except ValueError:
+                return self._send(400, {"ok": False, "error": "bad address"})
+            if not PIHOLE:
+                return self._send(200, {"ok": False, "error": "not linked"})
+            try:
+                return self._send(200, {"ok": True, "queries": hide_self_checks(PIHOLE.client_queries(ip, 100))})
+            except Exception as e:
+                return self._send(200, {"ok": False, "error": type(e).__name__})
         if path == "/api/makers":
             return self._send(200, maker_search(urllib.request.unquote(q.get("q", ""))))
         if path == "/api/oui":
@@ -3919,6 +3961,11 @@ class H(BaseHTTPRequestHandler):
                         return self._send(502, {"error": f"Pi-hole refused the change (HTTP {e.code})."})
                     except RuntimeError as e:
                         return self._send(500, {"error": str(e)})
+            if path == "/api/devices/delete":
+                try:
+                    return self._send(200, delete_device(body.get("mac")))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             if path == "/api/devices/label":
                 return self._send(200, set_device(body.get("mac"), body.get("label"), body["type"] if "type" in body else False,
                                                     body["maker"] if "maker" in body else False))

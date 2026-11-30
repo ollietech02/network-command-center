@@ -204,6 +204,10 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
 - **Phone alerts and email:** set them up in the dashboard's **Security** tab.
 - **Change the look:** **Tools & settings → Appearance → Style**. Each browser can pick its own, and Display mode on that browser uses the same style (Sci-fi, Hacker or Clean), theme and accent.
 - **Default look for everyone:** on the computer itself or a Tailscale device, **Tools & settings → Appearance → Default for everyone** sets the style, theme (dark, light or match the device) and accent color that the dashboard and Display mode start with. Anyone can still pick their own; **Use the default look** goes back to it.
+- **Watch one device's lookups:** on the **Devices** tab press **lookups** next to a device, or pick it in the menu at the top of
+  **Live DNS queries** on the ad blocker tab. The feed then shows only that device, live. Lookups show the names you gave your devices.
+- **Delete a device from the inventory:** press **✎** next to it, then **🗑 Delete**. Its name, type and company are forgotten.
+  A device that's still on your network shows up again on the next scan as a new, unnamed device.
 - **Using the computer yourself for a while?** Press **⏸ Pause** at the top of the dashboard (on the computer itself).
   Public web access and automatic speed tests switch off for 30 minutes to 4 hours, a time you type in (**Custom…**),
   or until you press **Resume**, then come back by themselves. Monitoring, the ad blocker and alerts keep running.
