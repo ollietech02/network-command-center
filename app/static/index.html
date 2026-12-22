@@ -511,7 +511,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
       <select id="dev-f" aria-label="Show"><option value="active">Active now</option><option value="recent">Seen in 7 days</option><option value="all">All known</option></select>
       <button id="rescan">⟳ Rescan</button></div>
     <div id="dev-blk" class="blkbar" hidden></div>
-    <div class="tbl-wrap"><table><thead><tr><th>Status</th><th>Name <span class="muted" style="text-transform:none;letter-spacing:0">(✎ to rename)</span></th><th>IP</th><th>MAC</th><th>Vendor</th><th>Link</th><th>Type</th><th>Last seen</th></tr></thead><tbody id="dev-tb"></tbody></table></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Status</th><th>Name <span class="muted" style="text-transform:none;letter-spacing:0">(✎ to rename)</span></th><th>Connected by</th><th>IP</th><th>MAC</th><th>Vendor</th><th>Type</th><th>Last seen</th></tr></thead><tbody id="dev-tb"></tbody></table></div>
     <p class="note">"No ping reply" is common for phones, TVs, and IoT devices and does not mean the device is offline or a threat. Device types are guesses from names/vendors only. Names you give devices are stored only in this dashboard; nothing is changed on the gateway or the device.</p>
     <p class="note"><b>Private addresses:</b> phones, tablets and watches usually join Wi-Fi with a made-up ("private") MAC address. On an iPhone set to <b>Fixed</b>, it stays the same for your network, so a name you give it sticks. Set to <b>Rotating</b>, it changes about every two weeks and the device reappears here as a new entry. When an unnamed private address has the same hostname as a device you named that's offline, the table asks whether it's the same device.</p>
   </section>
@@ -1181,6 +1181,9 @@ const WHY=[
   {m:/^internet-recovered$/,lvl:"good",t:"Internet restored",what:"The internet is back, with how long it was out. The Outage report on the Internet tab keeps the history.",fix:["Nothing to do."]},
   {m:/^gateway$/,lvl:"crit",t:"Router not responding",what:"The gateway stopped answering pings.",fix:["Same as \"Gateway unreachable\" above."]},
   {m:/^dns$/,lvl:"warn",t:"DNS lookups are failing",what:"Same as \"DNS failing\" above.",fix:["Usually clears in a minute."]},
+  {m:/^ha-down$/,lvl:"warn",t:"Home Assistant down",what:"Home Assistant stopped answering for a few minutes in a row. The alert says whether its box is still on the network (the app crashed or is restarting) or not reachable at all (off, unplugged or off the Wi-Fi).",fix:["Wait a few minutes: it often comes back by itself after an update or restart.","If the box isn't reachable: check it has power, then that it's connected to the network.","If the box is reachable but the app isn't: restart Home Assistant on the box."]},
+  {m:/^ha-up$/,lvl:"good",t:"Home Assistant back",what:"Home Assistant is answering again after being down, or after a short restart or drop. A quick restart (for example after an update) gets this alert too, at most once every 15 minutes.",fix:["Nothing to do."]},
+  {m:/^ha-token$/,lvl:"info",t:"Home Assistant token",what:"Home Assistant is running, but it no longer accepts the saved access token. The up/down check still works.",fix:["Make a new long-lived token in Home Assistant (your profile → Security) and save it in ~/.config/ncc/ha-token."]},
   {m:/^pihole-(off|on)$/,lvl:"warn",t:"Pi-hole turned off / back on",what:"Pi-hole stopped, or started again. While it's off, devices with a backup DNS keep using the internet without ad blocking; devices without one can't load websites until it's back.",fix:["If it doesn't come back in a minute or two, press Restart Pi-hole."]},
   {m:/^laptop-(off|on)$/,lvl:"info",t:"Laptop shutting down / on again",what:"The laptop was shut down or restarted, or it just finished starting. The Wi-Fi keeps working while it's off; websites keep loading on devices that have a backup DNS (see Whole-home setup).",fix:["If you didn't do it, check that the laptop is plugged in."]},
   {m:/^new-listener$/,lvl:"warn",t:"New listening port",what:"A program on this laptop started accepting connections from the network. Often a normal app (like a media server), but worth knowing.",fix:["Look at which port it names. If you didn't just install or start something, ask me to check it."]},
@@ -1281,7 +1284,8 @@ function charts(){
 function topo(){
   const svg=$("#topo"),W=svg.clientWidth||800;let maxY=262;
   const act=DEV.filter(d=>d.active&&d.kind!=="gateway");
-  const groups={};for(const d of act){const k=d.conn||"Unknown link";(groups[k]=groups[k]||[]).push(d)}
+  // no link type + same hardware family as the gateway = the gateway's own internet side (modem part)
+  const groups={};for(const d of act){const k=d.conn||(gwFamily(d)?gwLink():"Unknown link");(groups[k]=groups[k]||[]).push(d)}
   const keys=Object.keys(groups).sort();
   const gx=W/2,gy=120;let s="";
   const bb=(S.gateway||{}).broadband||{},l=S.last;
@@ -1304,7 +1308,7 @@ function topo(){
     });
     s+=`<text x="${hx}" y="${262+rows*30+6}" text-anchor="middle">${ds.length} device${ds.length>1?"s":""}</text>`;maxY=Math.max(maxY,262+rows*30+6);
   });
-  s+=`<rect x="${gx-62}" y="${gy-18}" width="124" height="36" rx="4" fill="var(--panel2)" stroke="${gwCol}" stroke-width="2"/><text x="${gx}" y="${gy-2}" text-anchor="middle" class="lbl-strong">${esc((S.gateway.info||{})["Model Number"]||"GATEWAY")}</text><text x="${gx}" y="${gy+11}" text-anchor="middle">${esc(l.gateway_ip)}</text>`;
+  s+=`<rect x="${gx-62}" y="${gy-18}" width="124" height="36" rx="4" fill="var(--panel2)" stroke="${gwCol}" stroke-width="2"/><text x="${gx}" y="${gy-2}" text-anchor="middle" class="lbl-strong">MODEM / ROUTER<title>${esc((S.gateway.info||{})["Model Number"]||"Gateway")}: your internet provider's modem and router in one box</title></text><text x="${gx}" y="${gy+11}" text-anchor="middle">${esc(l.gateway_ip)}</text>`;
   const ph=S.pihole,H=maxY+(W<600?80:40);svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.style.height=H+"px";
   s+=`<g transform="translate(${W-150},${W<600?H-62:18})"><rect width="136" height="40" rx="4" fill="var(--panel2)" stroke="${!ph.configured?"var(--muted)":ph.ok?"var(--good)":"var(--crit)"}" stroke-dasharray="${ph.configured?"":"4 3"}"/><text x="68" y="17" text-anchor="middle" class="lbl-strong">PI-HOLE</text><text x="68" y="31" text-anchor="middle">${ph.configured?esc(ph.host)+" · "+(ph.ok?"up":"down"):"not linked"}</text></g>`;
   s+=`<g transform="translate(12,${H-14})"><circle r="5" cx="5" cy="-4" fill="none" stroke="var(--good)" stroke-width="2"/><text x="14" y="0">replies</text><circle r="5" cx="80" cy="-4" fill="none" stroke="var(--warn)" stroke-width="2"/><text x="89" y="0">no ping reply</text><circle r="5" cx="190" cy="-4" fill="none" stroke="var(--cyan)" stroke-width="2"/><text x="199" y="0">this PC</text></g>`;
@@ -1334,9 +1338,9 @@ function devices(){
       (d.ip&&S&&S.pihole&&S.pihole.configured?`<button class="qdev" data-qdev="${esc(d.ip)}" title="Watch this device's lookups live">lookups</button>`:"")+
       (d.label&&d.name&&d.label!==d.name?`<div class="sm">${esc(d.name)}</div>`:"")+
       (d.label_hint?`<div class="hint">Same device as “${esc(d.label_hint.label)}”, with a new private address?<button data-adopt="${esc(d.mac)}">Yes, name it</button></div>`:"");
-    return`<tr><td>${st}${isNew?' <span class="chip warn">new</span>':""}</td><td data-cell="${esc(d.mac)}">${nm}</td><td class="mono">${esc(d.ip||"—")}</td><td class="mono">${esc(d.mac)}</td><td>${vendorCell(d)}</td><td class="mono">${esc(d.conn||"—")}</td>${typeCell(d)}<td class="mono">${d.last_seen?ago(d.last_seen):esc(d.gw_last||"—")}</td></tr>`}).join("")||`<tr><td colspan="8" class="muted">No matching devices.</td></tr>`;
+    return`<tr><td>${st}${isNew?' <span class="chip warn">new</span>':""}</td><td data-cell="${esc(d.mac)}">${nm}</td><td>${connCell(d)}</td><td class="mono">${esc(d.ip||"—")}</td><td class="mono">${esc(d.mac)}</td><td>${vendorCell(d)}</td>${typeCell(d)}<td class="mono">${d.last_seen?ago(d.last_seen):esc(d.gw_last||"—")}</td></tr>`}).join("")||`<tr><td colspan="8" class="muted">No matching devices.</td></tr>`;
   const m=S.device_meta||{};
-  $("#dev-sub").textContent=`${DEV.filter(d=>d.active).length} active / ${DEV.length} known · source: ${m.source||"?"} · scanned ${ago(m.ts)} · ${m.ping_replied??0}/${m.pinged??0} answered ping`;
+  $("#dev-sub").innerHTML=`<span class="chip good" title="Updates by itself: the laptop rescans the network every minute"><span class="dot"></span>LIVE</span> ${DEV.filter(d=>d.active).length} active / ${DEV.length} known · ${m.ping_replied??0}/${m.pinged??0} answered ping`;
 }
 
 // ---- device editor (name, type, Fixed-address reminder) shared by the inventory and the MAC lookup
@@ -1366,6 +1370,16 @@ function editorHTML(d){
       <button data-save>Save</button><button data-cancel>Cancel</button><span style="flex:1"></span><button class="danger" data-forget title="Remove this device from the inventory">🗑 Delete</button><span class="blkbtns">${blockBtn(d)}</span></div>
     <div class="ed-msg sm">${esc(d.mac)} · leave a box empty to go back to the automatic one · Company: type 2+ letters to search the full maker list</div></div>`;
 }
+// how a device is connected, in plain words (also used by the network map)
+// the router's internet side: "Fiber" when the router says it's on fiber (e.g. AT&T BGW gateways), else "Internet side"
+function gwLink(){const g=(S&&S.gateway)||{},t=((g.broadband||{}).type||"")+" "+((g.info||{})["Model Number"]||"");return /fib|lightspeed|gpon|\bBGW|\bONT/i.test(t)?"Fiber":"Internet side"}
+function gwFamily(d){const g=(DEV.find(x=>x.ip&&x.ip===(S&&S.last||{}).gateway_ip)||{}).mac;return !!g&&!d.conn&&d.mac.slice(0,14)===g.slice(0,14)}
+function connText(d){const c=d.conn||"";let m;
+  if((m=c.match(/^Wi-?Fi\s*(.*)$/i)))return{i:"📶",t:"Wi-Fi"+(m[1]?" · "+m[1]:"")};
+  if((m=c.match(/^Ethernet\s*(?:LAN-?)?(\d+)?/i)))return{i:"🔌",t:"Cable"+(m[1]?" · port "+m[1]:"")};
+  if(gwFamily(d))return{i:"🌐",t:gwLink()};
+  return c?{i:"",t:c}:null}
+function connCell(d){const x=connText(d);return x?`<span title="${esc(d.conn||"The router's own internet side")}">${x.i} ${esc(x.t)}</span>`:`<span class="muted" title="The router didn't say how this device is connected">Unknown</span>`}
 function vendorCell(d){
   if(d.maker_user)return`${esc(d.maker)}${isPriv(d.mac)?` <span class="chip info" title="${PRIV_TIP}">private</span>`:""}`;
   return isPriv(d.mac)?`<span class="chip info" title="${PRIV_TIP}">private address</span>`:esc(d.vendor);
@@ -1902,6 +1916,9 @@ document.addEventListener("fullscreenchange",()=>{const on=!!document.fullscreen
 let startView=location.hash.replace(/^#\/?/,"");if(!startView){try{startView=localStorage.getItem("ncc.view")||""}catch(e){}}
 setView(startView||"overview");
 load();setInterval(()=>{if(!document.hidden)load()},30000);
+// Devices page is live: re-read the list every 10 s while it's open (not while a name is being edited)
+setInterval(async()=>{if(document.hidden||VIEW!=="devices"||EDIT||!S)return;
+  try{const d=await api("/api/devices");if(!d||!d.devices||EDIT)return;DEV=d.devices;BLK=d.blocked||{};CAN_BLOCK=!!d.can_block;devices();topo()}catch(e){}},10000);
 document.addEventListener("visibilitychange",()=>{if(document.hidden)liveStop();else{load();liveStart()}});
 liveStart();
 // ---- eye button on every password box: shows / hides what you typed (also on boxes added later)

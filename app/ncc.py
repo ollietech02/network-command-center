@@ -71,11 +71,12 @@ def load_env(path):
 
 
 CFG = {
-    "BIND": "127.0.0.1", "PORT": "8088", "INTERVAL": "60", "DEVICE_INTERVAL": "300",
+    "BIND": "127.0.0.1", "PORT": "8088", "INTERVAL": "60", "DEVICE_INTERVAL": "60",
     "GATEWAY": "", "WAN_TARGET": "1.1.1.1", "HTTPS_URL": "https://www.google.com/generate_204",
     "DNS_TEST_NAME": "example.com", "PIHOLE_URL": "", "PIHOLE_CONTROLS": "0", "PIHOLE_LISTS": "0", "PIHOLE_BLOCK": "0", "SYSTEM_CONTROLS": "0", "UPDATE_BUTTON": "1",
     "AI_ENABLED": "0", "AI_ASSISTANT": "", "AI_MODEL": "", "NTFY_URL": "", "DESKTOP_NOTIFY": "1", "SPEEDTEST_EVERY_MIN": "60",
     "RETENTION_DAYS": "30", "ADGUARD_URL": "", "ROUTER": "generic", "STYLE": "scifi", "REMOTE_DESKTOP": "0", "RDP_KIND": "gnome", "RDP_USER": "remote",
+    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3",
 }
 CFG.update(load_env(BASE / "config" / "ncc.env"))
 SECRETS = load_env(Path.home() / ".config" / "ncc" / "secrets.env")
@@ -100,7 +101,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "1.9.1"  # 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))
+VERSION = "1.9.2"  # 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -486,7 +487,7 @@ def event(level, kind, msg, notify=True):
     log(f"[{level}] {kind}: {msg}")
     if notify and level in ("warn", "crit") or notify == "phone":
         now = time.time()
-        key = msg if kind in ("new-device", "web-signin", "web-reset", "site-down", "site-up") else kind  # every new device / web sign-in gets its own alert
+        key = msg if kind in ("new-device", "web-signin", "web-reset", "site-down", "site-up", "ha-up") else kind  # every new device / web sign-in gets its own alert
         if now - _last_notify.get(key, 0) < 900:  # 15-minute rate limit per kind
             return
         _last_notify[key] = now
@@ -2378,12 +2379,12 @@ def loop():
                     fn()
                 except Exception as e:
                     log(fn.__name__, "error:", repr(e))
-            next_dev = t0 + max(120, int(CFG["DEVICE_INTERVAL"]))
+            next_dev = t0 + max(60, int(CFG["DEVICE_INTERVAL"]))
         try:
             maybe_nightly_speedtest()
         except Exception as e:
             log("nightly speed test error:", repr(e))
-        for fn in (maybe_check_sites, maybe_weekly_report):
+        for fn in (maybe_check_sites, maybe_weekly_report, check_ha):
             try:
                 fn()
             except Exception as e:
@@ -2837,6 +2838,73 @@ def maybe_check_sites(force=False):
     _sites_next = time.time() + 60 * settings().get("site_interval_min", 5)
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(check_site, [s["url"] for s in sites()]))
+
+
+# ---------------------------------------------------------------- Home Assistant watcher (asked for 2026-12-21)
+# Every check (about once a minute) asks Home Assistant whether it's running. After HA_FAIL_N misses in a row it
+# sends a phone alert, and another when it's back. Read-only: it never restarts or changes anything.
+HA_STATE = {"fails": 0, "alerted": False, "since": None, "ok": None, "error": None, "ts": 0, "url": None}
+HA_TOKEN_FILE = Path.home() / ".config" / "ncc" / "ha-token"
+
+
+def _ha_url():
+    url = CFG["HA_URL"].strip()
+    mac = CFG["HA_MAC"].strip().lower()
+    if url and mac:  # follow the box if it gets a new address
+        with LOCK:
+            ip = next((d.get("ip") for d in STATE.get("devices") or [] if d.get("mac") == mac and d.get("ip")), None)
+        if ip:
+            p = urllib.parse.urlparse(url)
+            url = p._replace(netloc=f"{ip}:{p.port}" if p.port else ip).geturl()
+    return url
+
+
+def check_ha():
+    url = _ha_url()
+    if not url:
+        return
+    if (STATE.get("last") or {}).get("gw_ok") is False:
+        return  # the whole home network is having trouble; that has its own alert
+    host = urllib.parse.urlparse(url).hostname
+    try:
+        tok = HA_TOKEN_FILE.read_text().strip() if HA_TOKEN_FILE.exists() else ""
+    except OSError:
+        tok = ""
+    req = urllib.request.Request(url.rstrip("/") + ("/api/" if tok else "/manifest.json"),
+                                 headers={"Authorization": f"Bearer {tok}"} if tok else {})
+    err = None
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            r.read(512)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            err = None  # it answered; only the saved token is out of date
+            if not HA_STATE.get("tok_warned"):
+                HA_STATE["tok_warned"] = True
+                event("info", "ha-token", "Home Assistant is up, but it refused the saved access token. "
+                      "The up/down check still works.", False)
+        else:
+            err = f"Home Assistant answered with an error (HTTP {e.code})"
+    except Exception:
+        err = ("Home Assistant isn't answering, but its box is on the network (the app may have crashed or be restarting)"
+               if ping(host, 2, 1)["ok"] else "Home Assistant's box isn't reachable (off, unplugged, or off the Wi-Fi)")
+    now = int(time.time())
+    HA_STATE.update({"ok": err is None, "error": err, "ts": now, "url": url})
+    if err is None:
+        if HA_STATE["fails"]:
+            mins = max(1, round((now - (HA_STATE["since"] or now)) / 60))
+            if HA_STATE["alerted"]:
+                event("info", "ha-up", f"Home Assistant is back on (it was down for about {mins} min).", "phone")
+            elif now - HA_STATE.get("short_up", 0) >= 900:  # a quick restart: say it's back on, at most every 15 min
+                HA_STATE["short_up"] = now
+                event("info", "ha-up", f"Home Assistant is back on after a short restart or drop (about {mins} min).", "phone")
+        HA_STATE.update({"fails": 0, "alerted": False, "since": None})
+        return
+    HA_STATE["fails"] += 1
+    HA_STATE["since"] = HA_STATE["since"] or now
+    if HA_STATE["fails"] >= max(1, int(CFG["HA_FAIL_N"] or 3)) and not HA_STATE["alerted"]:
+        HA_STATE["alerted"] = True
+        event("warn", "ha-down", f"{err}. Its automations won't run until it's back.", "phone")
 
 
 # ---------------------------------------------------------------- Wi-Fi neighbors (this laptop's own scan, read-only)

@@ -206,6 +206,13 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
 - **Default look for everyone:** on the computer itself or a Tailscale device, **Tools & settings → Appearance → Default for everyone** sets the style, theme (dark, light or match the device) and accent color that the dashboard and Display mode start with. Anyone can still pick their own; **Use the default look** goes back to it.
 - **Watch one device's lookups:** on the **Devices** tab press **lookups** next to a device, or pick it in the menu at the top of
   **Live DNS queries** on the ad blocker tab. The feed then shows only that device, live. Lookups show the names you gave your devices.
+- **Live device list:** the **Devices** tab updates by itself every few seconds (the computer rescans your network every
+  minute). The **Connected by** column shows how each device is connected: Wi-Fi and which band, a cable and which port,
+  or the router's own internet side.
+- **Home Assistant alerts:** put its address in `config/ncc.env` (`HA_URL=http://<its address>:8123`) and restart the
+  dashboard. If Home Assistant stops answering for about 3 minutes you get a phone alert saying whether its box is off the
+  network or only the app stopped, and another when it's back on. A quick restart that's too short for a "down"
+  alert still gets a "back on" alert. It only checks; it never changes anything in Home Assistant.
 - **Delete a device from the inventory:** press **✎** next to it, then **🗑 Delete**. Its name, type and company are forgotten.
   A device that's still on your network shows up again on the next scan as a new, unnamed device.
 - **Using the computer yourself for a while?** Press **⏸ Pause** at the top of the dashboard (on the computer itself).
