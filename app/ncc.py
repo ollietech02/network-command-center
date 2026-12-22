@@ -76,7 +76,7 @@ CFG = {
     "DNS_TEST_NAME": "example.com", "PIHOLE_URL": "", "PIHOLE_CONTROLS": "0", "PIHOLE_LISTS": "0", "PIHOLE_BLOCK": "0", "SYSTEM_CONTROLS": "0", "UPDATE_BUTTON": "1",
     "AI_ENABLED": "0", "AI_ASSISTANT": "", "AI_MODEL": "", "NTFY_URL": "", "DESKTOP_NOTIFY": "1", "SPEEDTEST_EVERY_MIN": "60",
     "RETENTION_DAYS": "30", "ADGUARD_URL": "", "ROUTER": "generic", "STYLE": "scifi", "REMOTE_DESKTOP": "0", "RDP_KIND": "gnome", "RDP_USER": "remote",
-    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3",
+    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15",
 }
 CFG.update(load_env(BASE / "config" / "ncc.env"))
 SECRETS = load_env(Path.home() / ".config" / "ncc" / "secrets.env")
@@ -101,7 +101,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "1.9.2"  # 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))
+VERSION = "1.9.3"  # 2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -2384,7 +2384,7 @@ def loop():
             maybe_nightly_speedtest()
         except Exception as e:
             log("nightly speed test error:", repr(e))
-        for fn in (maybe_check_sites, maybe_weekly_report, check_ha):
+        for fn in (maybe_check_sites, maybe_weekly_report):
             try:
                 fn()
             except Exception as e:
@@ -2841,7 +2841,7 @@ def maybe_check_sites(force=False):
 
 
 # ---------------------------------------------------------------- Home Assistant watcher (asked for 2026-12-21)
-# Every check (about once a minute) asks Home Assistant whether it's running. After HA_FAIL_N misses in a row it
+# Every HA_EVERY seconds (default 15) it asks Home Assistant whether it's running. After HA_FAIL_N misses in a row it
 # sends a phone alert, and another when it's back. Read-only: it never restarts or changes anything.
 HA_STATE = {"fails": 0, "alerted": False, "since": None, "ok": None, "error": None, "ts": 0, "url": None}
 HA_TOKEN_FILE = Path.home() / ".config" / "ncc" / "ha-token"
@@ -2874,7 +2874,7 @@ def check_ha():
                                  headers={"Authorization": f"Bearer {tok}"} if tok else {})
     err = None
     try:
-        with urllib.request.urlopen(req, timeout=10) as r:
+        with urllib.request.urlopen(req, timeout=5) as r:
             r.read(512)
     except urllib.error.HTTPError as e:
         if e.code == 401:
@@ -2905,6 +2905,17 @@ def check_ha():
     if HA_STATE["fails"] >= max(1, int(CFG["HA_FAIL_N"] or 3)) and not HA_STATE["alerted"]:
         HA_STATE["alerted"] = True
         event("warn", "ha-down", f"{err}. Its automations won't run until it's back.", "phone")
+
+
+
+def ha_loop():
+    """Its own quick loop, so a "down" alert comes in under a minute and "back on" within seconds."""
+    while True:
+        try:
+            check_ha()
+        except Exception as e:
+            log("check_ha error:", repr(e))
+        time.sleep(max(5, int(CFG["HA_EVERY"] or 15)))
 
 
 # ---------------------------------------------------------------- Wi-Fi neighbors (this laptop's own scan, read-only)
@@ -4068,6 +4079,7 @@ def main():
     init_db()
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
+    threading.Thread(target=ha_loop, daemon=True).start()
     srv = ThreadingHTTPServer((CFG["BIND"], int(CFG["PORT"])), H)
     srv.daemon_threads = True
 

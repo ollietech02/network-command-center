@@ -210,7 +210,7 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
   minute). The **Connected by** column shows how each device is connected: Wi-Fi and which band, a cable and which port,
   or the router's own internet side.
 - **Home Assistant alerts:** put its address in `config/ncc.env` (`HA_URL=http://<its address>:8123`) and restart the
-  dashboard. If Home Assistant stops answering for about 3 minutes you get a phone alert saying whether its box is off the
+  dashboard. If Home Assistant stops answering for about a minute you get a phone alert saying whether its box is off the
   network or only the app stopped, and another when it's back on. A quick restart that's too short for a "down"
   alert still gets a "back on" alert. It only checks; it never changes anything in Home Assistant.
 - **Delete a device from the inventory:** press **✎** next to it, then **🗑 Delete**. Its name, type and company are forgotten.
