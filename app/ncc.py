@@ -102,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "2.0.2"  # 2026-12-27: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))))
+VERSION = "2.0.3"  # 2026-12-27: phone alerts with emoji in the title arrive (2.0.2: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -459,6 +459,11 @@ def send_ntfy(title, msg, level, email_copy=True):
     if not url:
         return False, mail
     tags = {"crit": "rotating_light", "warn": "warning"}.get(level, "white_check_mark")
+    # HTTP headers are Latin-1 only: an emoji or other non-Latin-1 title is sent RFC 2047-encoded (ntfy decodes it)
+    try:
+        title.encode("latin-1")
+    except UnicodeEncodeError:
+        title = "=?UTF-8?B?" + base64.b64encode(title.encode()).decode() + "?="
     headers = {"Title": title, "Tags": tags, "Priority": "high" if level == "crit" else "default"}
     try:
         urllib.request.urlopen(urllib.request.Request(url, data=msg.encode(), headers=headers), timeout=8).close()
