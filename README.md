@@ -232,7 +232,8 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
 - **Downtime groups and bedtime:** on the **Devices** tab, **Downtime groups** gives a group of devices (say, the kids'
   tablets) no internet on a schedule, like school nights 21:30 to 07:00, or right now for 30 minutes to 2 hours. A single
   device can have its own bedtime in its **✎** editor. Both need Pi-hole with `PIHOLE_BLOCK=1`, and they only lift blocks they made themselves.
-- **Report for your internet provider:** **Internet → Outage report → Report for your internet provider** builds a
+- **Report for your internet provider:** **Internet → Outage report → Report for your internet provider** works for any
+  company (AT&T, Xfinity, Spectrum, Verizon, T-Mobile, Cox, Optimum, Frontier, CenturyLink, Starlink or another). It guesses yours, lets you pick, links their support page and builds a
   short text with outages on the provider's side, speed tests and delays, ready to paste into a support chat or email to
   yourself. It lists no account details or device names.
 - **Wi-Fi channel advisor:** **Internet → Wi-Fi neighbors** suggests the quietest channel for each of your radios, with

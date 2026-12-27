@@ -645,8 +645,10 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
     <div id="out-sum" class="out-sum"></div>
     <p style="margin:6px 0"><button id="isp-rep">📋 Report for your internet provider</button></p>
     <div id="isp-box" hidden><textarea id="isp-txt" readonly rows="14" style="width:100%;font:12px/1.4 var(--mono,monospace)"></textarea>
+      <p class="sm">Your internet company: <select id="isp-pv" aria-label="Your internet company"></select> <span id="isp-link"></span></p>
+      <div id="isp-how" class="sm"></div><div id="isp-auto" class="sm" style="margin:6px 0"></div>
       <p class="sm"><button id="isp-copy">Copy</button> <button id="isp-mail">✉ Email it to me</button> <span id="isp-msg" class="muted"></span><br>
-      Paste it into AT&amp;T support chat, or read it out on the phone. It lists only outages on their side (not Wi-Fi problems in the house), speed tests and delays. No account details or device names.</p></div>
+      Paste it into your internet company's support chat, or read it out on the phone. It lists only outages on their side (not Wi-Fi problems in the house), speed tests and delays, and what to ask them to check. No account details or device names.</p></div>
     <div class="tbl-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>Started</th><th>Lasted</th><th>Where</th></tr></thead><tbody id="out-tb"></tbody></table></div>
     <p class="note">Built from the internet check every 60 s. An outage is 2+ failed checks in a row; a single failed check is listed as a blip. “Wi-Fi / laptop ↔ gateway” means this laptop couldn't reach the gateway either, so the internet itself may have been fine for everyone else. Time when this laptop was off isn't counted.</p>
   </section>
@@ -1260,25 +1262,27 @@ document.addEventListener("click",e=>{if(e.target.id==="lofi-btn")LOFI.on?lofiSt
 document.addEventListener("input",e=>{if(e.target.id==="lofi-vol"&&LOFI.on)LOFI.M.gain.value=+e.target.value/100*.5});
 // ---- "What's new in 2.0" intro
 const INTRO=[
-  {d:5200,h:`<div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="logo"><span>N</span><span>C</span><span>C</span></div><div class="v2">VERSION 2.0</div><p style="margin-top:18px">Network Command Center just got a big upgrade. Here's what's new.</p>`},
+  {d:5200,h:`<div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="logo"><span>N</span><span>C</span><span>C</span></div><div class="v2">VERSION ${esc((S&&S.version)||"2.0")}</div><p style="margin-top:18px">Network Command Center just got a big upgrade. Here's what's new.</p>`},
   {d:4200,i:"🎨",t:"Four new looks",p:"Glass, Retro arcade, Cozy lo-fi with its own radio, and Night mission control. Watch…",looks:1},
   {d:3800,i:"🔔",t:"Important device alerts",p:"Mark a device with a bell. If it's off the network too long, your phone hears about it, and again when it's back.",c:["Doorbell","Garage door","Cameras"]},
   {d:3800,i:"🌙",t:"Downtime & bedtime",p:"Make groups of devices that lose internet on a schedule, or pause them right now for 30 minutes.",c:["School nights","⏸ 30 min","⏸ 1 h"]},
   {d:4200,i:"📡",t:"Router superpowers",p:"With an AT&T gateway and its access code saved, the dashboard talks to the router itself.",c:["⚡ Gateway speed test","👀 Who's using the internet","📶 Apply Wi-Fi channel","⟳ Restart 2.4 / 5 GHz"]},
   {d:3600,i:"📶",t:"Wi-Fi channel advisor",p:"Finds the quietest channel for each radio, tells router from extender, and changes it with one tap."},
-  {d:3600,i:"📋",t:"Report for your internet provider",p:"A ready-to-paste outage and speed report for support chats (plus line health from AT&T gateways)."},
+  {d:4400,i:"📋",t:"Reports for any internet company",p:"AT&T, Xfinity, Spectrum, Verizon, T-Mobile, Cox, Starlink and more. It guesses yours, says what to ask them to check, and shows how to send it.",c:["Outages on their side","Speed tests","How to send it"],v:"2.0.1"},
+  {d:3800,i:"✉️",t:"Report emails on autopilot",p:"Every week, every month or any number of days: the report lands in your email, ready to forward. Only when there were problems, if you like.",c:["Every week","Every month","Every … days"],v:"2.0.1"},
   {d:3600,i:"🔊",t:"Alexa announcements",p:"Important alerts spoken on every Echo, with quiet hours."},
   {d:3600,i:"🛡️",t:"Friend ad blocker controls",p:"Add, pause or remove friends who use your Pi-hole, and see their use."},
   {d:9e9,i:"🚀",t:"You're all set",p:"Everything's in place. Replay this any time by clicking the version number at the top.",end:1}];
 let IN=null;
-function introPlay(){introStop(true);const el=document.createElement("div");el.id="intro";el.setAttribute("role","dialog");el.setAttribute("aria-label","What's new in version 2.0");
-  el.innerHTML=`<div class="bars">${INTRO.map(()=>"<i><b></b></i>").join("")}</div><button class="skip">Skip ✕</button><div class="scene"></div>
+let ISC=INTRO;
+function introPlay(only){introStop(true);ISC=only?[INTRO[0],...INTRO.filter(x=>x.v===only),INTRO[INTRO.length-1]]:INTRO;const el=document.createElement("div");el.id="intro";el.setAttribute("role","dialog");el.setAttribute("aria-label","What's new in version 2.0");
+  el.innerHTML=`<div class="bars">${ISC.map(()=>"<i><b></b></i>").join("")}</div><button class="skip">Skip ✕</button><div class="scene"></div>
     <div class="ctl"><button class="prev">‹ Back</button><button class="next">Next ›</button></div>`;
   document.body.appendChild(el);IN={el,k:-1,style:document.documentElement.dataset.style};
   el.querySelector(".skip").onclick=()=>introStop();el.querySelector(".prev").onclick=()=>introGo(Math.max(0,IN.k-1));el.querySelector(".next").onclick=()=>introGo(IN.k+1);
   introGo(0)}
-function introGo(k){if(!IN)return;if(k>=INTRO.length)return introStop();clearTimeout(IN.t);clearInterval(IN.lt);
-  const sc=INTRO[k],el=IN.el;IN.k=k;document.documentElement.dataset.style=IN.style;el.classList.remove("see");
+function introGo(k){if(!IN)return;if(k>=ISC.length)return introStop();clearTimeout(IN.t);clearInterval(IN.lt);
+  const sc=ISC[k],el=IN.el;IN.k=k;document.documentElement.dataset.style=IN.style;el.classList.remove("see");
   el.querySelectorAll(".bars i").forEach((b,i)=>{b.className=i<k?"done":i===k&&!sc.end?"cur":i===k?"done":"";b.style.setProperty("--d",sc.d+"ms")});
   el.querySelector(".scene").innerHTML=sc.h||`<div class="ico">${sc.i}</div><h1>${sc.t}</h1><p>${sc.p}</p>${sc.c?`<div class="chips">${sc.c.map((x,i)=>`<span style="animation-delay:${.5+i*.15}s">${x}</span>`).join("")}</div>`:""}
     ${sc.end?`<p style="margin-top:22px"><button class="go" style="font-size:17px;padding:10px 26px">Let's go →</button> <button class="pick" style="font-size:15px">Pick a look</button></p>`:""}`;
@@ -1292,7 +1296,11 @@ function introStop(silent){if(!IN)return;clearTimeout(IN.t);clearInterval(IN.lt)
 document.addEventListener("keydown",e=>{if(!IN)return;if(e.key==="Escape")introStop();if(e.key==="ArrowRight")introGo(IN.k+1);if(e.key==="ArrowLeft")introGo(Math.max(0,IN.k-1))});
 document.addEventListener("click",e=>{if(e.target.id==="ver"||e.target.id==="intro-replay")introPlay()});
 function introMaybe(){let seen=null;try{seen=localStorage.getItem("ncc-seen-version")}catch(e){return}
-  if(S&&S.version&&String(S.version).startsWith("2")&&seen!==S.version&&!IN&&!document.hidden){try{localStorage.setItem("ncc-seen-version",S.version)}catch(e){}introPlay()}}
+  const mm=v=>String(v||"").split(".").slice(0,2).join(".");  // only new features (2.0, 2.1…) replay it, not fixes (2.0.1)
+  if(!S||!S.version||!String(S.version).startsWith("2")||seen===S.version||IN||document.hidden)return;
+  try{localStorage.setItem("ncc-seen-version",S.version)}catch(e){}
+  // a new 2.x (or first time): the whole show; a fix release with its own scenes: only those
+  if(mm(seen)!==mm(S.version))introPlay();else if(INTRO.some(x=>x.v===S.version))introPlay(S.version)}
 async function wifiUI(rescan){
   $("#wf-sub").textContent=rescan?"scanning…":"what this laptop can hear";
   const [r]=await Promise.all([api("/api/wifi"+(rescan?"?rescan=1":"")),loadGWW()]);const pf=PREF("wifi",{band:"all",min:0,hidden:true});
@@ -1871,11 +1879,25 @@ document.addEventListener("change",async e=>{const ed=e.target.closest&&e.target
   const d=DEV.find(x=>x.mac===ed.dataset.mac);if(d)d.watch=r.watch;
   msg.textContent=on?`✔ You'll get a phone alert if it's off the network for more than ${minutes} min, and another when it's back.`:"✔ Offline alert off."});
 document.addEventListener("click",async e=>{const id=e.target.id;
-  if(id==="isp-rep"){const box=$("#isp-box");if(!box.hidden){box.hidden=true;return}
-    const r=await api("/api/report/isp?days=30");$("#isp-txt").value=r.text||r.error||"";box.hidden=false;$("#isp-msg").textContent="";return}
+  if(id==="isp-rep"){const box=$("#isp-box");if(!box.hidden){box.hidden=true;return}await ispLoad();box.hidden=false;return}
   if(id==="isp-copy"){const t=$("#isp-txt");t.select();try{await navigator.clipboard.writeText(t.value)}catch(x){document.execCommand("copy")}$("#isp-msg").textContent="✔ Copied";return}
   if(id==="isp-mail"){$("#isp-msg").textContent="Sending…";const r=await api("/api/report/isp/email",{days:30});
     $("#isp-msg").textContent=r.error?"✖ "+r.error:"✔ Sent to "+r.to.join(", ")}});
+async function ispLoad(pv){const r=await api("/api/report/isp?days=30"+(pv?"&provider="+encodeURIComponent(pv):""));
+  $("#isp-txt").value=r.text||r.error||"";$("#isp-msg").textContent="";if(!r.providers)return;
+  $("#isp-pv").innerHTML=r.providers.map(([k,n])=>`<option value="${k}" ${k===r.provider?"selected":""}>${esc(k==="other"?"Another company":n)}${k===r.guessed?" (looks like yours)":""}</option>`).join("");
+  $("#isp-link").innerHTML=r.support_url?`<a href="${esc(r.support_url)}" target="_blank" rel="noopener">Open their support page ↗</a>`:"";
+  $("#isp-how").innerHTML=`<b>How to send it to them</b><ol>${(r.howto||[]).map(x=>`<li>${esc(x)}</li>`).join("")}</ol>`;
+  const a=r.auto||{},opts=[[0,"Off"],[7,"Every week"],[14,"Every 2 weeks"],[30,"Every month"]],cus=a.every_days&&!opts.some(o=>o[0]===a.every_days);
+  $("#isp-auto").innerHTML=`<b>Email it to me automatically</b><br><select id="isp-every" aria-label="How often">${opts.map(([d,n])=>`<option value="${d}" ${d===a.every_days?"selected":""}>${n}</option>`).join("")}<option value="c" ${cus?"selected":""}>Every … days</option></select>
+    <input id="isp-days" type="number" min="1" max="90" value="${cus?a.every_days:10}" style="width:64px;${cus?"":"display:none"}" aria-label="Days"> 
+    <label><input type="checkbox" id="isp-onlyp" ${a.only_problems!==false?"checked":""}> only when there were outages or slow speeds</label>
+    <span id="isp-amsg" class="muted"></span><br><span class="muted">It goes to your alert email with these steps on top, ready to forward or paste. No internet company accepts reports sent in by apps, so the last step is yours.</span>`}
+async function ispAutoSave(){const sel=$("#isp-every").value,days=sel==="c"?Math.round(+$("#isp-days").value):+sel;$("#isp-days").style.display=sel==="c"?"":"none";
+  const r=await api("/api/report/isp/auto",{every_days:days,only_problems:$("#isp-onlyp").checked});
+  $("#isp-amsg").textContent=r.error?"✖ "+r.error:days?`✔ Every ${days} day${days===1?"":"s"}${r.only_problems?", only when there were problems":""}.`:"✔ Off."}
+document.addEventListener("change",e=>{if(["isp-every","isp-days","isp-onlyp"].includes(e.target.id))ispAutoSave()});
+document.addEventListener("change",e=>{if(e.target.id==="isp-pv")ispLoad(e.target.value)});
 async function saveDevice(mac,label,type,msgEl,maker){
   const r=await api("/api/devices/label",maker===undefined?{mac,label,type}:{mac,label,type,maker});
   if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}

@@ -102,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "2.0"  # 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))
+VERSION = "2.0.1"  # 2026-12-27: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -3193,7 +3193,134 @@ def _uptxt(v):
     return (f"{p[0]} day{'s' if p[0] != 1 else ''} " if p[0] else "") + f"{p[1]} h"
 
 
-def isp_report(days=30):
+# Internet providers for the report (2026-12-27: works for any company, not only AT&T). The dashboard guesses yours
+# from the gateway model or the name your provider gives your public address; you can also pick it.
+PROVIDERS = {
+    "att": ("AT&T", "fiber", "https://www.att.com/support/internet/"),
+    "xfinity": ("Xfinity (Comcast)", "cable", "https://www.xfinity.com/support/internet"),
+    "spectrum": ("Spectrum", "cable", "https://www.spectrum.net/support/internet"),
+    "verizon": ("Verizon Fios", "fiber", "https://www.verizon.com/support/residential/internet"),
+    "verizon5g": ("Verizon 5G Home Internet", "5g", "https://www.verizon.com/support/residential/internet"),
+    "tmobile": ("T-Mobile Home Internet", "5g", "https://www.t-mobile.com/support/home-internet"),
+    "cox": ("Cox", "cable", "https://www.cox.com/residential/support/internet.html"),
+    "optimum": ("Optimum", "cable", "https://www.optimum.net/support/internet/"),
+    "frontier": ("Frontier", "fiber", "https://frontier.com/helpcenter"),
+    "centurylink": ("CenturyLink / Quantum Fiber", "dsl", "https://www.centurylink.com/home/help/internet.html"),
+    "starlink": ("Starlink", "satellite", "https://www.starlink.com/support"),
+    "other": ("your internet provider", "", ""),
+}
+ISP_ASK = {
+    "cable": "Please check the signal levels and noise on the line to my modem, and whether my area's node is overloaded or has an outage.",
+    "fiber": "Please check the fiber light levels to my gateway/ONT and whether there's an outage in my area.",
+    "dsl": "Please check my line's sync speed, noise margin and errors, and whether there's an outage in my area.",
+    "5g": "Please check the signal and congestion on the tower serving my address; the gateway may also need a better spot.",
+    "satellite": "Please check my dish's stats for obstructions and whether there's a service issue in my area.",
+    "": "Please check my line and equipment, and whether there's an outage in my area.",
+}
+PROVIDER_APP = {"att": "AT&T Smart Home Manager or myAT&T app", "xfinity": "Xfinity app", "spectrum": "My Spectrum app",
+                "verizon": "My Verizon app", "verizon5g": "My Verizon app", "tmobile": "T-Life app", "cox": "Cox app",
+                "optimum": "Optimum app", "frontier": "MyFrontier app", "centurylink": "My CenturyLink app",
+                "starlink": "Starlink app"}
+
+
+def isp_howto(pk):
+    """How to hand the report to the provider. No provider accepts reports from apps, so these are steps for a person."""
+    name, _, url = PROVIDERS.get(pk, PROVIDERS["other"])
+    app = PROVIDER_APP.get(pk)
+    if pk == "starlink":
+        return ["Open the Starlink app → Support → pick the problem → create a ticket.",
+                "Paste the report into the ticket.", "Starlink answers in the app, usually within a day."]
+    first = (f"Open the {app}, or their support page ({url}), and choose Chat or Contact us." if app else
+             "Open your internet company's app or support website and choose Chat or Contact us.")
+    return [first, "Say: \"My internet keeps having problems. I have a report from my home network monitor.\"",
+            "Paste the report (Copy button). On the phone, read out the outages and the slowest speed tests.",
+            "Ask them to check the line, then for a technician visit if it keeps happening. Ask for a ticket number, "
+            "and if there were outages, ask for a credit on your bill."]
+
+
+_ISPGUESS = {"ts": 0, "key": None}
+_PTR_RULES = [(r"sbcglobal|att\.net|lightspeed|\.att\.", "att"), (r"comcast", "xfinity"),
+              (r"charter|spectrum|\brr\.com", "spectrum"), (r"myvzw|wireless\.verizon", "verizon5g"),
+              (r"verizon|fios", "verizon"), (r"t-?mobile", "tmobile"), (r"cox\.net", "cox"),
+              (r"optonline|optimum|cablevision|alticeusa", "optimum"), (r"frontier|ftrdhcp", "frontier"),
+              (r"centurylink|qwest|lumen|embarqhsd", "centurylink"), (r"starlink|spacex", "starlink")]
+
+
+def guess_provider():
+    """Best guess at the internet provider. Asks Cloudflare's DNS for this home's public address (the same kind of
+    lookup the dashboard already makes), then the provider's name for it. Cached for a day; None if unsure."""
+    if time.time() - _ISPGUESS["ts"] < 86400:
+        return _ISPGUESS["key"]
+    key = None
+    model = ((STATE.get("gateway") or {}).get("info") or {}).get("Model Number", "")
+    if re.match(r"(BGW|NVG|5268|Pace)", model or "", re.I):
+        key = "att"
+    elif not WIN:
+        rc, out = run(["dig", "+short", "+time=3", "+tries=1", "TXT", "CH", "whoami.cloudflare", "@1.1.1.1"], 8)
+        ip = (out or "").strip().strip('"')
+        try:
+            ipaddress.ip_address(ip)
+            rc, ptr = run(["dig", "+short", "+time=3", "+tries=1", "-x", ip], 8)
+            ptr = (ptr or "").lower()
+            key = next((k for rx, k in _PTR_RULES if re.search(rx, ptr)), None)
+        except ValueError:
+            pass
+    _ISPGUESS.update(ts=time.time(), key=key)
+    return key
+
+
+def isp_auto_cfg():
+    c = {"every_days": 0, "only_problems": True, "last": 0}
+    c.update(kv_get("isp_auto", {}) or {})
+    return c
+
+
+def isp_auto_save(b):
+    c = isp_auto_cfg()
+    d = b.get("every_days", c["every_days"])
+    if not isinstance(d, int) or isinstance(d, bool) or not 0 <= d <= 90:
+        raise ValueError("Pick every 1 to 90 days, or off.")
+    if d and not alert_emails():
+        raise ValueError("Set up email first (Security tab → Email sending).")
+    c.update(every_days=d, only_problems=b.get("only_problems", c["only_problems"]) is True)
+    if d and not c["last"]:
+        c["last"] = int(time.time())  # first one goes out after the first full period
+    kv_set("isp_auto", c)
+    return c
+
+
+def isp_email(r):
+    name = PROVIDERS.get(r["provider"], PROVIDERS["other"])[0]
+    steps = "\n".join(f"{i}. {x}" for i, x in enumerate(r["howto"], 1))
+    send_email(alert_emails(), f"Home internet report for {name} support",
+               f"How to send it to {name}:\n{steps}\n\n----- report (copy from here) -----\n\n{r['text']}\n")
+
+
+def isp_auto_tick():
+    c = isp_auto_cfg()
+    if not c["every_days"] or time.time() - c["last"] < c["every_days"] * 86400 or not alert_emails():
+        return
+    r = isp_report(c["every_days"] if c["every_days"] <= 60 else 60)
+    c["last"] = int(time.time())
+    kv_set("isp_auto", c)
+    if c["only_problems"] and not r["outages"] and not r["slow"]:
+        log("internet report: no problems this period, not emailed")
+        return
+    isp_email(r)
+    event("info", "isp-report", "Emailed the internet report for your provider.", False)
+
+
+def isp_loop():
+    time.sleep(120)
+    while True:
+        try:
+            isp_auto_tick()
+        except Exception as e:
+            log("internet report email failed:", type(e).__name__)
+        time.sleep(3600)
+
+
+def isp_report(days=30, provider=None):
     """Plain-text summary for the internet provider's support (asked for 2026-12-23): provider-side outages, speed
     tests and latency from the stored history. No account details, passwords or device names."""
     days = max(1, min(int(days), 60))
@@ -3212,7 +3339,10 @@ def isp_report(days=30):
     info, bb = gw.get("info") or {}, gw.get("broadband") or {}
     prov = [o for o in rep["outages"] if not o["blip"] and o["cause"].startswith("Internet")]
     loc = [o for o in rep["outages"] if not o["blip"] and not o["cause"].startswith("Internet")]
-    L = [f"Home internet report: {time.strftime('%b %d', time.localtime(since))} to {time.strftime('%b %d, %Y')} ({days} days)", ""]
+    guessed = guess_provider()
+    pk = provider if provider in PROVIDERS else (kv_get("isp_provider", None) or guessed or "other")
+    pname, ptype, purl = PROVIDERS.get(pk, PROVIDERS["other"])
+    L = [f"Home internet report for {pname} support", f"{time.strftime('%b %d', time.localtime(since))} to {time.strftime('%b %d, %Y')} ({days} days)", ""]
     if info or bb:
         L.append("Equipment: " + ", ".join(x for x in (info.get("Model Number"), f"software {info['Software Version']}" if info.get("Software Version") else "",
                                                           f"service {bb['type']}" if bb.get("type") else "",
@@ -3255,7 +3385,10 @@ def isp_report(days=30):
                              + (f"{r['mbps']:.0f} Mbps, {r['ms']:.0f} ms" if r["ok"] else "FAILED"))
         except Exception as e:
             log("report gateway speed failed:", type(e).__name__)
-    return {"text": "\n".join(L), "outages": len(prov), "days": days}
+    L += ["", "WHAT I'M ASKING FOR: " + ISP_ASK.get(ptype, ISP_ASK[""])]
+    return {"text": "\n".join(L), "outages": len(prov), "slow": (slow if sp["n"] else 0), "days": days, "provider": pk,
+            "guessed": guessed, "howto": isp_howto(pk), "auto": isp_auto_cfg(),
+            "support_url": purl, "providers": [[k, v[0]] for k, v in PROVIDERS.items()]}
 
 
 # ---- Friend ad blocker controls: the optional friend-dns add-on (~/friend-dns) gives friends Pi-hole
@@ -4393,7 +4526,10 @@ class H(BaseHTTPRequestHandler):
                 return self._send(502, {"error": "The gateway didn't answer. Try again in a minute."})
         if path == "/api/report/isp":
             try:
-                return self._send(200, isp_report(int(q.get("days", 30))))
+                pv = q.get("provider")
+                if pv in PROVIDERS:
+                    kv_set("isp_provider", None if pv == guess_provider() else pv)  # remembered unless it's the guess
+                return self._send(200, isp_report(int(q.get("days", 30)), pv))
             except ValueError:
                 return self._send(400, {"error": "bad days"})
         if path == "/api/devices":
@@ -4880,12 +5016,16 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": True})
                 except Exception as e:
                     return self._send(502, {"error": str(e) if isinstance(e, RuntimeError) else f"Home Assistant didn't take it ({type(e).__name__})."})
+            if path == "/api/report/isp/auto":
+                try:
+                    return self._send(200, isp_auto_save(body))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             if path == "/api/report/isp/email":
                 to = alert_emails()
                 if not to:
                     return self._send(400, {"error": "No alert email is set up (Security tab → Email sending)."})
-                r = isp_report(int(body.get("days", 30)))
-                send_email(to, "Home internet report for your provider", r["text"])
+                isp_email(isp_report(int(body.get("days", 30)), body.get("provider")))
                 return self._send(200, {"ok": True, "to": [mask_email(e) for e in to]})
             if path == "/api/devices/watch":
                 try:
@@ -4931,6 +5071,7 @@ def main():
     threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=ha_loop, daemon=True).start()
     threading.Thread(target=bedtime_loop, daemon=True).start()
+    threading.Thread(target=isp_loop, daemon=True).start()
     srv = ThreadingHTTPServer((CFG["BIND"], int(CFG["PORT"])), H)
     srv.daemon_threads = True
 
