@@ -13,6 +13,7 @@ import html
 import io
 import ipaddress
 import json
+import http.cookiejar
 import os
 import re
 import secrets
@@ -76,7 +77,7 @@ CFG = {
     "DNS_TEST_NAME": "example.com", "PIHOLE_URL": "", "PIHOLE_CONTROLS": "0", "PIHOLE_LISTS": "0", "PIHOLE_BLOCK": "0", "SYSTEM_CONTROLS": "0", "UPDATE_BUTTON": "1",
     "AI_ENABLED": "0", "AI_ASSISTANT": "", "AI_MODEL": "", "NTFY_URL": "", "DESKTOP_NOTIFY": "1", "SPEEDTEST_EVERY_MIN": "60",
     "RETENTION_DAYS": "30", "ADGUARD_URL": "", "ROUTER": "generic", "STYLE": "scifi", "REMOTE_DESKTOP": "0", "RDP_KIND": "gnome", "RDP_USER": "remote",
-    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15",
+    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15", "HA_ANNOUNCE_SCRIPT": "alexa_announcement",
 }
 CFG.update(load_env(BASE / "config" / "ncc.env"))
 SECRETS = load_env(Path.home() / ".config" / "ncc" / "secrets.env")
@@ -101,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "1.9.3"  # 2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))
+VERSION = "2.0"  # 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -211,7 +212,7 @@ def settings():
     return s
 
 
-LOOKS = {"look_style": ("scifi", "hacker", "clean"), "look_theme": ("dark", "light", "auto"),
+LOOKS = {"look_style": ("scifi", "hacker", "clean", "glass", "arcade", "cozy", "mission"), "look_theme": ("dark", "light", "auto"),
          "look_accent": ("cyan", "green", "purple", "orange", "pink")}
 
 
@@ -487,7 +488,7 @@ def event(level, kind, msg, notify=True):
     log(f"[{level}] {kind}: {msg}")
     if notify and level in ("warn", "crit") or notify == "phone":
         now = time.time()
-        key = msg if kind in ("new-device", "web-signin", "web-reset", "site-down", "site-up", "ha-up") else kind  # every new device / web sign-in gets its own alert
+        key = msg if kind in ("new-device", "web-signin", "web-reset", "site-down", "site-up", "ha-up", "device-offline", "device-back") else kind  # every new device / web sign-in gets its own alert
         if now - _last_notify.get(key, 0) < 900:  # 15-minute rate limit per kind
             return
         _last_notify[key] = now
@@ -496,7 +497,91 @@ def event(level, kind, msg, notify=True):
         elif CFG["DESKTOP_NOTIFY"] == "1" and shutil.which("notify-send"):
             run(["notify-send", "-a", "Network Command Center",
                  "-u", "critical" if level == "crit" else "normal", f"NCC: {kind}", msg], 5)
+        maybe_announce(kind, msg)
         return send_ntfy(f"NCC: {kind}", msg, level)
+
+
+# ---- Alexa announcements (asked for 2026-12-23): chosen alerts are also spoken on the Echo speakers through Home
+# Assistant script (HA_ANNOUNCE_SCRIPT, default script.alexa_announcement; it gets "message" and "chime" fields). Only when a phone alert goes out (same 15-minute limit), never in quiet hours.
+# Alexa needs the internet, so "internet down" can't be spoken, but "internet back" can.
+ANNOUNCE_KINDS = {"internet-recovered": "Internet back", "device-offline": "Important device offline",
+                  "device-back": "Important device back", "new-device": "New device joined", "pihole-off": "Ad blocker off",
+                  "pihole-on": "Ad blocker back on", "slow-speed": "Slow internet", "site-down": "Website down",
+                  "laptop-off": "Laptop shutting down", "web-signin": "Someone signed in to the dashboard"}
+
+
+def announce_cfg():
+    c = {"on": False, "kinds": ["internet-recovered", "device-offline", "device-back", "pihole-off", "new-device"],
+         "quiet_on": True, "quiet_from": "22:00", "quiet_to": "08:00", "chime": True}
+    c.update(kv_get("announce", {}) or {})
+    return c
+
+
+def save_announce(b):
+    c = announce_cfg()
+    if "on" in b:
+        c["on"] = b["on"] is True
+    if "kinds" in b:
+        if not isinstance(b["kinds"], list) or not set(b["kinds"]) <= set(ANNOUNCE_KINDS):
+            raise ValueError("Unknown alert type.")
+        c["kinds"] = [k for k in ANNOUNCE_KINDS if k in b["kinds"]]
+    for k in ("quiet_on", "chime"):
+        if k in b:
+            c[k] = b[k] is True
+    for k in ("quiet_from", "quiet_to"):
+        if k in b:
+            if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(b[k])):
+                raise ValueError("Time must look like 22:00.")
+            c[k] = b[k]
+    kv_set("announce", c)
+    return c
+
+
+def _quiet(c):
+    if not c["quiet_on"]:
+        return False
+    now = time.strftime("%H:%M")
+    a, b = c["quiet_from"], c["quiet_to"]
+    return (a <= now < b) if a < b else (now >= a or now < b)
+
+
+def ha_announce(text):
+    url = _ha_url()
+    if not url or not HA_TOKEN_FILE.exists():
+        raise RuntimeError("Home Assistant isn't set up for the dashboard (HA_URL and its token).")
+    tok = HA_TOKEN_FILE.read_text().strip()
+    body = json.dumps({"message": text[:300], "chime": announce_cfg()["chime"]}).encode()
+    script = re.sub(r"[^a-z0-9_]", "", CFG["HA_ANNOUNCE_SCRIPT"].lower().split("script.")[-1]) or "alexa_announcement"
+    req = urllib.request.Request(url.rstrip("/") + f"/api/services/script/{script}", data=body, method="POST",
+                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        r.read(256)
+
+
+def _spoken(msg):
+    first = re.split(r"(?<=[.!?])\s", msg.strip(), 1)[0]
+    first = re.sub(r"\([^)]*\)", "", first)                     # drop (MAC, vendor) style details
+    first = re.sub(r"\b[0-9a-f]{2}(:[0-9a-f]{2}){5}\b", "", first, flags=re.I)
+    first = re.sub(r"\b\d{1,3}(\.\d{1,3}){3}\b", "", first)     # IP addresses don't read well aloud
+    first = re.sub(r"\b(\d+\+?) min\b", r"\1 minutes", first)
+    return "Network alert. " + re.sub(r"\s+([.,!?:])", r"\1", re.sub(r"\s+", " ", first)).strip().rstrip(":")
+
+
+def maybe_announce(kind, msg):
+    try:
+        c = announce_cfg()
+        if not c["on"] or kind not in c["kinds"] or _quiet(c):
+            return
+        threading.Thread(target=lambda: _announce_safe(_spoken(msg)), daemon=True).start()
+    except Exception as e:
+        log("announce error:", repr(e))
+
+
+def _announce_safe(text):
+    try:
+        ha_announce(text)
+    except Exception as e:
+        log("Alexa announcement failed:", type(e).__name__)
 
 
 # ---------------------------------------------------------------- network checks
@@ -930,6 +1015,63 @@ def refresh_devices():
         STATE["devices"] = rows
         STATE["device_meta"] = {"source": src, "ts": now, "iface": iface, "pinged": len(targets),
                                 "ping_replied": sum(1 for v in res.values() if v)}
+    try:
+        watch_tick(rows)
+    except Exception as e:
+        log("device watch error:", repr(e))
+
+
+# ---- "Important device offline" alerts (asked for 2026-12-23): devices you mark get a phone alert when they've been
+# off the network for longer than their limit, and another when they're back. Checked after every device scan.
+WATCH_STATE = {}  # mac -> {"off_since": ts or None, "alerted": bool}
+
+
+def watched():
+    return kv_get("watch_devices", {}) or {}   # mac -> minutes
+
+
+def set_watch(mac, on, minutes=5):
+    mac = str(mac).lower()
+    if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+        raise ValueError("bad MAC address")
+    if not isinstance(minutes, int) or isinstance(minutes, bool) or not 2 <= minutes <= 1440:
+        raise ValueError("Pick 2 minutes to 24 hours.")
+    w = watched()
+    if on is True:
+        w[mac] = minutes
+    else:
+        w.pop(mac, None)
+        WATCH_STATE.pop(mac, None)
+    kv_set("watch_devices", w)
+    with LOCK:
+        for r in STATE["devices"]:
+            r["watch"] = w.get(r["mac"])
+    return {"ok": True, "mac": mac, "watch": w.get(mac)}
+
+
+def watch_tick(rows):
+    w, now = watched(), time.time()
+    for r in rows:
+        r["watch"] = w.get(r["mac"])
+    if (STATE.get("last") or {}).get("gw_ok") is False:
+        return  # the whole network is down; that has its own alert
+    for r in rows:
+        mins = w.get(r["mac"])
+        if not mins:
+            continue
+        st = WATCH_STATE.setdefault(r["mac"], {"off_since": None, "alerted": False})
+        name = r.get("label") or r.get("name") or r["mac"]
+        if r.get("active"):
+            if st["alerted"]:
+                gone = max(1, round((now - (st["off_since"] or now)) / 60))
+                event("info", "device-back", f"{name} is back on the network (it was off for about {gone} min).", "phone")
+            st.update({"off_since": None, "alerted": False})
+            continue
+        st["off_since"] = st["off_since"] or now
+        if not st["alerted"] and now - st["off_since"] >= mins * 60:
+            st["alerted"] = True
+            event("warn", "device-offline", f"{name} has been off the network for {mins}+ minutes. "
+                  "Check its power and Wi-Fi.", "phone")
 
 
 def is_private_mac(mac):
@@ -1453,6 +1595,145 @@ def device_block(body):
     else:
         raise ValueError("action must be block or unblock")
     return {"ok": True, "mac": mac, "blocked": mac in refresh_blocked()}
+
+
+# ---- Internet bedtime (asked for 2026-12-23): chosen devices are blocked through Pi-hole (same block as the
+# Devices "Block" button) during a nightly window, and unblocked when it ends. Only blocks it placed itself are lifted;
+# a device you blocked by hand stays blocked. Checked every minute.
+def bedtimes():
+    return kv_get("bedtimes", {}) or {}   # mac -> {"on", "from", "to", "days": [0..6 = Mon..Sun, the evening's day]}
+
+
+def save_bedtime(b):
+    mac = str(b.get("mac", "")).lower()
+    if not re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", mac):
+        raise ValueError("bad MAC address")
+    bt = bedtimes()
+    if b.get("delete") is True:
+        bt.pop(mac, None)
+        kv_set("bedtimes", bt)
+        bedtime_tick()  # lift it straight away if it was in force
+        return {"ok": True}
+    hhmm = r"([01]\d|2[0-3]):[0-5]\d"
+    fr, to = str(b.get("from", "")), str(b.get("to", ""))
+    if not re.fullmatch(hhmm, fr) or not re.fullmatch(hhmm, to) or fr == to:
+        raise ValueError("Pick a start and an end time, like 22:00 to 07:00.")
+    days = b.get("days", list(range(7)))
+    if not isinstance(days, list) or not days or not set(days) <= set(range(7)):
+        raise ValueError("Pick at least one day.")
+    d = next((r for r in STATE["devices"] if r["mac"] == mac), {})
+    if d.get("kind") in ("this computer", "gateway"):
+        raise ValueError("This laptop and the gateway can't have a bedtime; the whole network depends on them.")
+    bt[mac] = {"on": b.get("on", True) is True, "from": fr, "to": to, "days": sorted(set(days))}
+    kv_set("bedtimes", bt)
+    bedtime_tick()
+    return {"ok": True, "bedtime": bt[mac]}
+
+
+# Downtime groups: several devices share one schedule (e.g. "Kids' devices" 21:30-07:00 school nights), plus
+# "pause now" for a set time. Same Pi-hole block as single-device bedtime.
+def bed_groups():
+    return kv_get("bed_groups", []) or []
+
+
+def save_group(b):
+    gs, gid = bed_groups(), str(b.get("id") or "")
+    if b.get("delete") is True:
+        kv_set("bed_groups", [g for g in gs if g["id"] != gid])
+        bedtime_tick()
+        return {"ok": True, "msg": "Group deleted. Its devices are back online unless something else blocks them."}
+    g = next((x for x in gs if x["id"] == gid), None)
+    if "pause_min" in b:                      # pause now / resume
+        if not g:
+            raise ValueError("No such group.")
+        m = b["pause_min"]
+        if not isinstance(m, int) or isinstance(m, bool) or not 0 <= m <= 24 * 60:
+            raise ValueError("Pause for 0 minutes to 24 hours.")
+        g["pause_until"] = int(time.time() + m * 60) if m else 0
+        kv_set("bed_groups", gs)
+        bedtime_tick()
+        return {"ok": True, "msg": f"{g['name']}: internet paused for {m} min." if m else f"{g['name']}: internet back on."}
+    name = str(b.get("name", "")).strip()[:30]
+    if not name:
+        raise ValueError("Give the group a name.")
+    macs = b.get("macs", [])
+    if not isinstance(macs, list) or not macs or not all(re.fullmatch(r"([0-9a-f]{2}:){5}[0-9a-f]{2}", str(m)) for m in macs):
+        raise ValueError("Pick at least one device.")
+    for m in macs:
+        d = next((r for r in STATE["devices"] if r["mac"] == m), {})
+        if d.get("kind") in ("this computer", "gateway") or d.get("ip") in (local_iface().get("ip"), default_gateway()):
+            raise ValueError("This laptop and the gateway can't be in a downtime group; the whole network depends on them.")
+    hhmm = r"([01]\d|2[0-3]):[0-5]\d"
+    fr, to = str(b.get("from", "")), str(b.get("to", ""))
+    if not re.fullmatch(hhmm, fr) or not re.fullmatch(hhmm, to) or fr == to:
+        raise ValueError("Pick a start and an end time, like 21:30 to 07:00.")
+    days = b.get("days", [])
+    if not isinstance(days, list) or not days or not set(days) <= set(range(7)):
+        raise ValueError("Pick at least one night.")
+    new = {"id": gid or secrets.token_hex(4), "name": name, "macs": sorted(set(macs)), "on": b.get("on", True) is True,
+           "from": fr, "to": to, "days": sorted(set(days)), "pause_until": (g or {}).get("pause_until", 0)}
+    gs = [new if x["id"] == new["id"] else x for x in gs] if g else gs + [new]
+    kv_set("bed_groups", gs)
+    bedtime_tick()
+    return {"ok": True, "group": new, "msg": f"Saved {name}."}
+
+
+def in_bedtime(c, t=None):
+    if not c.get("on"):
+        return False
+    lt = time.localtime(t or time.time())
+    now, wd = f"{lt.tm_hour:02d}:{lt.tm_min:02d}", lt.tm_wday
+    if c["from"] < c["to"]:                    # same-day window, e.g. 13:00-15:00
+        return c["from"] <= now < c["to"] and wd in c["days"]
+    if now >= c["from"]:                        # evening part: tonight's day must be picked
+        return wd in c["days"]
+    if now < c["to"]:                           # after midnight: belongs to yesterday evening
+        return (wd - 1) % 7 in c["days"]
+    return False
+
+
+def bedtime_tick():
+    if not isinstance(PIHOLE, PiHole) or CFG["PIHOLE_BLOCK"] != "1" or PIHOLE.ver != 6:
+        return
+    bt, mine = bedtimes(), set(kv_get("bedtime_applied", []) or [])
+    want = {m for m, c in bt.items() if in_bedtime(c)}
+    now = time.time()
+    for g in bed_groups():
+        if in_bedtime(g) or (g.get("pause_until") or 0) > now:
+            want |= set(g["macs"])
+    names = {}
+    for g in bed_groups():
+        for m in g["macs"]:
+            names[m] = g
+    with PH_LOCK:
+        cur = set(refresh_blocked())
+        for mac in sorted(want - cur):
+            try:
+                device_block({"mac": mac, "action": "block"})
+                mine.add(mac)
+                d = next((r for r in STATE["devices"] if r["mac"] == mac), {})
+                until = bt[mac]["to"] if mac in bt else names[mac]["to"] if mac in names else "later"
+                event("info", "bedtime", f"Downtime: {d.get('label') or d.get('name') or mac} is offline until {until}.", False)
+            except Exception as e:
+                log("bedtime block failed:", type(e).__name__)
+        for mac in sorted(mine - want):
+            try:
+                if mac in cur:
+                    device_block({"mac": mac, "action": "unblock"})
+                mine.discard(mac)
+            except Exception as e:
+                log("bedtime unblock failed:", type(e).__name__)
+        mine &= want | (mine & cur)        # forget schedules that were deleted and already lifted
+    kv_set("bedtime_applied", sorted(mine))
+
+
+def bedtime_loop():
+    while True:
+        try:
+            bedtime_tick()
+        except Exception as e:
+            log("bedtime error:", repr(e))
+        time.sleep(60 - time.time() % 60 + 2)   # just after each minute starts
 
 
 # ---------------------------------------------------------------- remote access (Tailscale serve -> 127.0.0.1)
@@ -2076,6 +2357,343 @@ def _linux_reboot_how():
     return "systemd"
 
 
+# ---- AT&T gateway sign-in (asked for 2026-12-23). Uses the Device Access Code in secrets.env (GATEWAY_ACCESS_CODE),
+# the same way the gateway's own page does: md5(code + one-time nonce), so the code itself is never sent. Signs in only
+# when an action needs it. If the gateway refuses the code once, it stops trying for 30 minutes (it locks after
+# several wrong tries). Only fixed actions: nothing typed in the dashboard is ever sent to the gateway.
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+ATT = {"opener": None, "refused_until": 0}
+
+
+def att_ready():
+    return CFG["ROUTER"] == "att" and bool(SECRETS.get("GATEWAY_ACCESS_CODE"))
+
+
+def _att_get(path, data=None, timeout=30):
+    req = urllib.request.Request(f"http://{default_gateway()}{path}", data=data)
+    try:
+        r = ATT["opener"].open(req, timeout=timeout)
+        return r.status, r.headers.get("Location"), r.read().decode("latin-1")
+    except urllib.error.HTTPError as e:
+        return e.code, e.headers.get("Location"), e.read().decode("latin-1")
+
+
+def att_page(path):
+    """A gateway settings page, signing in first if the gateway asks for the access code."""
+    if not att_ready():
+        raise PermissionError("Gateway sign-in isn't set up (needs ROUTER=att and the access code in secrets.env).")
+    if ATT["opener"] is None:
+        ATT["opener"] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _NoRedirect)
+    st, _, page = _att_get(path)
+    if "hashpassword" not in page:
+        return page
+    if time.time() < ATT["refused_until"]:
+        raise PermissionError("The gateway refused the saved access code a little while ago. Waiting 30 minutes before "
+                              "trying again so it doesn't lock. Check the code on the gateway's sticker.")
+    _att_get("/cgi-bin/login.ha")  # first visit sets the gateway's cookie
+    m = re.search(r'name="nonce" value="([0-9a-fA-F]+)"', _att_get("/cgi-bin/login.ha")[2])
+    if not m:
+        raise RuntimeError("The gateway's sign-in page looks different than expected.")
+    code = SECRETS["GATEWAY_ACCESS_CODE"]
+    form = urllib.parse.urlencode({"nonce": m.group(1), "password": "*" * len(code),
+                                   "hashpassword": hashlib.md5((code + m.group(1)).encode()).hexdigest(),
+                                   "Continue": "Continue"}).encode()
+    _att_get("/cgi-bin/login.ha", form)
+    st, _, page = _att_get(path)
+    if "hashpassword" in page:
+        ATT["refused_until"] = time.time() + 1800
+        event("warn", "gateway-login", "The gateway refused the saved access code. The dashboard won't try again for "
+              "30 minutes so the gateway doesn't lock.", False)
+        raise PermissionError("The gateway refused the saved access code.")
+    return page
+
+
+def gateway_restart():
+    page = att_page("/cgi-bin/restart.ha")
+    m = re.search(r'name="nonce" value="([0-9a-fA-F]+)"', page)
+    if not m or 'name="Restart"' not in page:
+        raise RuntimeError("The gateway's restart page looks different than expected, so nothing was sent.")
+    event("warn", "restart", "Router restart requested from the dashboard.", False)
+    try:
+        _att_get("/cgi-bin/restart.ha", urllib.parse.urlencode({"nonce": m.group(1), "Restart": "Restart"}).encode(), 20)
+    except OSError:
+        pass  # the gateway often drops the connection as it starts restarting
+    ATT["opener"] = None  # the session ends with the restart
+    return {"ok": True, "msg": "Restarting the router. Wi-Fi and internet are back in about 3-5 minutes."}
+
+
+# ---- More from the gateway sign-in (2026-12-23): its own speed test, live connections per device, line health for
+# the AT&T report, and setting the Wi-Fi channel. Wi-Fi passwords pass through memory only when saving the Wi-Fi form.
+ATT_LOCK = threading.RLock()   # one gateway conversation at a time; it is slow and shares one session
+GWSPEED = {"running": False, "last_run": 0, "error": None}
+_gwconn = {"ts": 0, "data": None}
+
+
+def _cells(page):
+    out = []
+    for tr in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", page):
+        out.append([re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip()
+                    for c in re.findall(r"(?is)<t[dh][^>]*>(.*?)</t[dh]>", tr)])
+    return out
+
+
+def gw_speed_history(page=None):
+    with ATT_LOCK:
+        page = page or att_page("/cgi-bin/speed.ha")
+    rows = []
+    for c in _cells(page):
+        if len(c) >= 6 and re.fullmatch(r"\d\d/\d\d/\d{4} \d\d:\d\d:\d\d", c[0]) and c[1] in ("upstream", "downstream"):
+            try:
+                ts = int(time.mktime(time.strptime(c[0], "%m/%d/%Y %H:%M:%S")))
+                rows.append({"ts": ts, "dir": "up" if c[1] == "upstream" else "down", "mbps": float(c[2]),
+                             "ms": float(c[4]), "ok": c[5].lower() == "success"})
+            except ValueError:
+                continue
+    return rows
+
+
+def gw_speedtest():
+    """Runs the gateway's built-in speed test (about 20 s). Measures the AT&T line with no Wi-Fi or laptop involved."""
+    if GWSPEED["running"]:
+        raise ValueError("A gateway speed test is already running.")
+    wait = 600 - (time.time() - GWSPEED["last_run"])
+    if wait > 0:
+        raise ValueError(f"The gateway test was run a few minutes ago. Try again in {int(wait // 60) + 1} min.")
+    GWSPEED.update(running=True, error=None, last_run=time.time())
+    try:
+        with ATT_LOCK:
+            page = att_page("/cgi-bin/speed.ha")
+            m = re.search(r'name="nonce" value="([0-9a-fA-F]+)"', page)
+            if not m or 'name="run"' not in page:
+                raise RuntimeError("The gateway's speed test page looks different than expected, so nothing was sent.")
+            before = max((r["ts"] for r in gw_speed_history(page)), default=0)
+            btn = re.search(r'name="run"[^>]*value="([^"]*)"|value="([^"]*)"[^>]*name="run"', page)
+            val = (btn.group(1) or btn.group(2)) if btn else "Run Test"
+            _att_get("/cgi-bin/speed.ha", urllib.parse.urlencode({"nonce": m.group(1), "run": val}).encode(), 90)
+            end = time.time() + 90
+            while time.time() < end:
+                rows = gw_speed_history()
+                new = [r for r in rows if r["ts"] > before]
+                if len({r["dir"] for r in new}) == 2:
+                    break
+                time.sleep(5)
+        new = [r for r in gw_speed_history() if r["ts"] > before]
+        if not new:
+            raise RuntimeError("The gateway didn't report a result. Try again in a few minutes.")
+        d = next((r for r in new if r["dir"] == "down"), None)
+        u = next((r for r in new if r["dir"] == "up"), None)
+        txt = f"Gateway speed test: {d['mbps']:.0f} Mbps down" if d and d["ok"] else "Gateway speed test: download failed"
+        txt += f" / {u['mbps']:.0f} Mbps up." if u and u["ok"] else " / upload failed."
+        event("info", "gw-speed", txt, False)
+        return {"ok": True, "new": new, "msg": txt}
+    except Exception as e:
+        GWSPEED["error"] = str(e)
+        raise
+    finally:
+        GWSPEED["running"] = False
+
+
+PORT_NAMES = {443: "web (secure)", 80: "web", 53: "DNS", 123: "time", 853: "DNS (private)", 5223: "Apple push",
+              5228: "Google push", 8883: "smart-home cloud", 1883: "smart-home cloud", 3478: "Tailscale / calls setup", 19302: "video calls", 4500: "VPN / Wi-Fi calling", 41641: "Tailscale",
+              4070: "Spotify", 1900: "device discovery", 993: "email", 587: "email", 25: "email"}
+
+
+def gw_connections():
+    if time.time() - _gwconn["ts"] < 20 and _gwconn["data"]:
+        return _gwconn["data"]
+    with ATT_LOCK:
+        page = att_page("/cgi-bin/nattable.ha")
+    names = {d["ip"]: (d.get("label") or d.get("name") or d["ip"]) for d in STATE["devices"] if d.get("ip")}
+    per, total = {}, 0
+    for c in _cells(page):
+        if len(c) < 9 or c[0] not in ("ipv4", "ipv6"):
+            continue
+        src, dst = c[5], c[7]
+        try:
+            port = int(c[8])
+        except ValueError:
+            port = 0
+        try:
+            sa, da = ipaddress.ip_address(src), ipaddress.ip_address(dst)
+            if sa.is_link_local or da.is_multicast or da.is_link_local:
+                continue   # the gateway's own housekeeping and local discovery, not a device using the internet
+        except ValueError:
+            continue
+        if not is_private_ip(src) or is_private_ip(dst):
+            continue   # only devices talking to the internet
+        total += 1
+        e = per.setdefault(src, {"ip": src, "name": names.get(src, src), "conns": 0, "ports": {}})
+        e["conns"] += 1
+        lab = PORT_NAMES.get(port, f"port {port}")
+        e["ports"][lab] = e["ports"].get(lab, 0) + 1
+    devs = sorted(per.values(), key=lambda x: -x["conns"])
+    for e in devs:
+        e["ports"] = sorted(e["ports"].items(), key=lambda kv: -kv[1])[:4]
+    m = re.search(r"Total sessions in use\D+(\d+)", re.sub(r"<[^>]+>", " ", page))
+    data = {"devices": devs, "total": total, "in_use": int(m.group(1)) if m else None, "ts": int(time.time())}
+    _gwconn.update(ts=time.time(), data=data)
+    return data
+
+
+def is_private_ip(ip):
+    try:
+        a = ipaddress.ip_address(ip)
+        return a.is_private or a.is_link_local or a.is_loopback
+    except ValueError:
+        return False
+
+
+def gw_line():
+    """Line health from the gateway's Broadband Status page (no public addresses)."""
+    with ATT_LOCK:
+        page = att_page("/cgi-bin/broadbandstatistics.ha")
+    want = ("Broadband Connection", "Line State", "Current Speed (Mbps)", "Current Duplex", "Receive Drops", "Transmit Drops",
+            "Receive Errors", "Transmit Errors", "Collisions")
+    out = {}
+    for c in _cells(page):
+        if len(c) >= 2 and c[0] in want and c[0] not in out:
+            out[c[0]] = c[1]
+    return out
+
+
+# Wi-Fi channel (gateway's own radios only; a Wi-Fi extender picks its own)
+WIFI_SEL = {"2.4": "channelplusauto", "5": "channelplusauto_5"}
+
+
+def _wifi_form(page):
+    """Every field the browser would send for the Wi-Fi form, with current values. Contains Wi-Fi passwords: never log it."""
+    m = re.search(r'(?is)<form[^>]*action="/cgi-bin/wconfig\.ha"[^>]*>(.*?)</form>', page)
+    if not m:
+        raise RuntimeError("The gateway's Wi-Fi page looks different than expected, so nothing was changed.")
+    body, fields, opts = m.group(1), [], {}
+    for t in re.finditer(r"(?is)<input([^>]*)>", body):
+        a = t.group(1)
+        n = re.search(r'name="([^"]*)"', a)
+        if not n or re.search(r"\bdisabled\b", a):
+            continue
+        typ = (re.search(r'type="([^"]*)"', a) or [None, "text"])[1].lower()
+        v = re.search(r'value="([^"]*)"', a)
+        v = html.unescape(v.group(1)) if v else ""
+        if typ in ("submit", "button", "image", "reset"):
+            continue
+        if typ in ("checkbox", "radio") and not re.search(r"\bchecked\b", a):
+            continue
+        fields.append([n.group(1), v])
+    for t in re.finditer(r'(?is)<select([^>]*)>(.*?)</select>', body):
+        a, inner = t.group(1), t.group(2)
+        n = re.search(r'name="([^"]*)"', a)
+        if not n or re.search(r"\bdisabled\b", a):
+            continue
+        o = re.findall(r'(?is)<option([^>]*)value="([^"]*)"([^>]*)>', inner)
+        opts[n.group(1)] = [x[1] for x in o]
+        sel = next((x[1] for x in o if "selected" in (x[0] + x[2]).lower()), o[0][1] if o else "")
+        fields.append([n.group(1), sel])
+    return fields, opts
+
+
+def gw_wifi_channels():
+    with ATT_LOCK:
+        page = att_page("/cgi-bin/wconfig.ha")
+    fields, opts = _wifi_form(page)
+    f = dict(fields)
+    out = {b: {"setting": int(f.get(n, 0) or 0), "options": [int(x) for x in opts.get(n, []) if x.isdigit()]}
+           for b, n in WIFI_SEL.items()}
+    # what the radios actually use now (the setting may be 0 = auto)
+    txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
+    cur = re.findall(r"Current Channel\D{0,20}(\d{1,3})", txt)
+    if len(cur) >= 2:
+        out["2.4"]["current"], out["5"]["current"] = int(cur[0]), int(cur[1])
+    out["undo"] = kv_get("gw_wifi_undo", None)
+    # which radios in the Wi-Fi scan belong to the gateway: their IDs share the middle of the gateway's own MAC
+    rc, neigh = run(["ip", "neigh", "show", default_gateway()], 5)
+    m = re.search(r"lladdr ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", neigh or "")
+    out["gw_key"] = ":".join(m.group(1).split(":")[1:5]) if m else None
+    out["ext_keys"] = [":".join(d["mac"].split(":")[:5]) for d in STATE["devices"]
+                       if re.search(r"airties|extender", f"{d.get('vendor')} {d.get('kind')} {d.get('label')}", re.I)]
+    return out
+
+
+def _wifi_save(field, value):
+    """Change one field on the gateway's Wi-Fi form (everything else re-sent as the page shows it) and read it back."""
+    page = att_page("/cgi-bin/wconfig.ha")
+    fields, opts = _wifi_form(page)
+    f = dict(fields)
+    if "nonce" not in f or field not in f or value not in opts.get(field, []):
+        raise RuntimeError("The gateway's Wi-Fi page looks different than expected, so nothing was changed.")
+    for k in ("key11", "key12", "key21"):
+        v = f.get(k)
+        if v and set(v) <= set("*•●"):
+            raise RuntimeError("The gateway hid the Wi-Fi passwords on its page, so saving could overwrite them. Nothing was changed.")
+    sent = [[k, (value if k == field else v)] for k, v in fields] + [["Save", "Save..."]]
+    _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode(sent).encode(), 60)
+    time.sleep(3)
+    return dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(field)
+
+
+def gw_radio_restart(band):
+    """Turns one Wi-Fi band off and back on (about 30 s). Only that band's devices drop; wired devices and the other band
+    keep working. Turning it back on is retried, because leaving a band off would be the one bad outcome."""
+    field = "wl80211on" if band == "2.4" else "wl80211on_5"
+    with ATT_LOCK:
+        if dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(field) != "on":
+            raise ValueError(f"The {band} GHz Wi-Fi is already off on the gateway, so there's nothing to restart.")
+        event("warn", "restart", f"{band} GHz Wi-Fi restart requested from the dashboard.", False)
+        try:
+            _wifi_save(field, "off")
+            time.sleep(5)
+        finally:
+            for i in range(4):
+                try:
+                    if _wifi_save(field, "on") == "on":
+                        break
+                except Exception as e:
+                    log("radio back on failed, retrying:", type(e).__name__)
+                    ATT["opener"] = None
+                time.sleep(10)
+            else:
+                event("crit", "restart", f"The {band} GHz Wi-Fi didn't come back on after a restart. Turn it on at "
+                      f"http://{default_gateway()} → Home Network → Wi-Fi → Advanced Options.", "phone")
+                raise RuntimeError(f"The {band} GHz Wi-Fi didn't come back on. You got a phone alert with how to turn it on.")
+    return {"ok": True, "msg": f"{band} GHz Wi-Fi restarted. Devices on it reconnect by themselves within about a minute."}
+
+
+def gw_set_channel(band, ch):
+    if band not in WIFI_SEL:
+        raise ValueError("Pick 2.4 or 5 GHz.")
+    if not isinstance(ch, int) or isinstance(ch, bool):
+        raise ValueError("bad channel")
+    name = WIFI_SEL[band]
+    with ATT_LOCK:
+        page = att_page("/cgi-bin/wconfig.ha")
+        fields, opts = _wifi_form(page)
+        if str(ch) not in opts.get(name, []):
+            raise ValueError(f"The gateway doesn't offer channel {ch} on {band} GHz.")
+        f = dict(fields)
+        for k in ("key11", "key12", "key21"):
+            v = f.get(k)
+            if v is not None and v and set(v) <= set("*•●"):
+                raise RuntimeError("The gateway hid the Wi-Fi passwords on its page, so saving could overwrite them. Nothing was changed.")
+        if "nonce" not in f or name not in f:
+            raise RuntimeError("The gateway's Wi-Fi page looks different than expected, so nothing was changed.")
+        old = int(f[name] or 0)
+        if old == ch:
+            return {"ok": True, "msg": "It's already set to that."}
+        sent = [[k, (str(ch) if k == name else v)] for k, v in fields] + [["Save", "Save..."]]
+        _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode(sent).encode(), 60)
+        time.sleep(3)
+        now = int(dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(name) or 0)
+    if now != ch:
+        raise RuntimeError("The gateway didn't take the change (it still shows the old channel).")
+    kv_set("gw_wifi_undo", {"band": band, "channel": old, "ts": int(time.time())})
+    lab = lambda c: "Auto" if c == 0 else f"channel {c}"
+    event("info", "gw-wifi", f"Gateway Wi-Fi {band} GHz changed from {lab(old)} to {lab(ch)} from the dashboard.", False)
+    return {"ok": True, "msg": f"{band} GHz is now on {lab(ch)}. Devices reconnect by themselves within about a minute.", "old": old}
+
+
 def system_restart(what):
     """Fixed restart actions only (no user input reaches a command line)."""
     if CFG["SYSTEM_CONTROLS"] != "1":
@@ -2098,6 +2716,10 @@ def system_restart(what):
                         else lambda: subprocess.Popen(["systemctl", "reboot"])).start()
         return {"ok": True, "msg": "Rebooting this laptop. Pi-hole and the dashboard are back in about 1-2 minutes."
                 + (" If an app on the laptop has unsaved work, GNOME may wait for someone there to close it." if how == "gnome" else "")}
+    if what == "gateway":
+        return gateway_restart()
+    if what in ("wifi24", "wifi5"):
+        return gw_radio_restart("2.4" if what == "wifi24" else "5")
     raise ValueError("unknown restart target")
 
 
@@ -2418,6 +3040,20 @@ def self_check_names():
     return {n.lower().rstrip(".") for n in (CFG.get("DNS_TEST_NAME"), host) if n}
 
 
+def fold_repeats(qs, keep=50):
+    """One line per device + address, newest first, with how many times it repeated. Some devices (Fire TVs, smart
+    plugs) retry a blocked address every second or two, which otherwise pushes every other device off the live list."""
+    out, idx = [], {}
+    for q in qs:
+        k = (q.get("domain"), q.get("ip") or q.get("client"), q.get("blocked"))
+        if k in idx:
+            out[idx[k]]["n"] += 1
+            continue
+        idx[k] = len(out)
+        out.append({**q, "n": 1})
+    return out[:keep]
+
+
 def hide_self_checks(qs):
     names = self_check_names()
     return [q for q in qs or [] if not (str(q.get("client") or "").lower() in SELF_CLIENTS
@@ -2451,7 +3087,7 @@ def live_fetch(want_wan, want_ph, ph_hist):
                         ph_hist.popleft()
                 old = ph_hist[0] if ph_hist else None
                 ph["qpm"] = round((st["total"] - old[0]) * 60 / (t - old[1]), 1) if old and t - old[1] >= 10 else None
-                ph.update({"ok": True, "queries": hide_self_checks(PIHOLE.recent_queries(50))})
+                ph.update({"ok": True, "queries": fold_repeats(hide_self_checks(PIHOLE.recent_queries(300)), 50)})
                 LIVE_SRC["pihole"] = ph
             except Exception as e:
                 LIVE_SRC["pihole"] = {"ok": False, "error": type(e).__name__}
@@ -2547,6 +3183,134 @@ def outage_report(days=30):
     return {"outages": outs[::-1][:100], "month": tot([o for o in real if o["start"] >= month0]),
             "days": days, "all": tot(real), "blips": len(outs) - len(real),
             "covered_from": rows[0]["ts"] if rows else None, "samples": len(rows)}
+
+
+def _uptxt(v):
+    """The gateway's "DD:HH:MM:SS" uptime as "8 days 18 h"."""
+    p = [int(x) for x in re.findall(r"\d+", str(v))]
+    if len(p) != 4:
+        return str(v)
+    return (f"{p[0]} day{'s' if p[0] != 1 else ''} " if p[0] else "") + f"{p[1]} h"
+
+
+def isp_report(days=30):
+    """Plain-text summary for the internet provider's support (asked for 2026-12-23): provider-side outages, speed
+    tests and latency from the stored history. No account details, passwords or device names."""
+    days = max(1, min(int(days), 60))
+    rep = outage_report(days)
+    since = int(time.time()) - days * 86400
+    fmt = lambda t: time.strftime("%a %b %d, %I:%M %p", time.localtime(t))
+    dur = lambda sec: f"{sec // 3600} h {sec % 3600 // 60} min" if sec >= 3600 else f"{max(1, round(sec / 60))} min"
+    with db() as c:
+        sp = c.execute("SELECT COUNT(*) n, AVG(down_mbps) d, AVG(up_mbps) u, MIN(down_mbps) lo, AVG(ping_ms) p "
+                       "FROM speedtests WHERE ts>=?", (since,)).fetchone()
+        slow_lim = settings().get("speed_alert_mbps") or 0
+        slow = c.execute("SELECT COUNT(*) FROM speedtests WHERE ts>=? AND down_mbps<?", (since, slow_lim)).fetchone()[0] if slow_lim else 0
+        lat = c.execute("SELECT COUNT(*) n, AVG(wan_ms) ms, SUM(CASE WHEN wan_loss>0 THEN 1 ELSE 0 END) lossy, "
+                        "SUM(CASE WHEN wan_ms>100 THEN 1 ELSE 0 END) spikes FROM checks WHERE ts>=? AND internet=1", (since,)).fetchone()
+    gw = STATE.get("gateway") or {}
+    info, bb = gw.get("info") or {}, gw.get("broadband") or {}
+    prov = [o for o in rep["outages"] if not o["blip"] and o["cause"].startswith("Internet")]
+    loc = [o for o in rep["outages"] if not o["blip"] and not o["cause"].startswith("Internet")]
+    L = [f"Home internet report: {time.strftime('%b %d', time.localtime(since))} to {time.strftime('%b %d, %Y')} ({days} days)", ""]
+    if info or bb:
+        L.append("Equipment: " + ", ".join(x for x in (info.get("Model Number"), f"software {info['Software Version']}" if info.get("Software Version") else "",
+                                                          f"service {bb['type']}" if bb.get("type") else "",
+                                                          f"up for {_uptxt(info['Time Since Last Reboot'])}" if info.get("Time Since Last Reboot") else "") if x))
+    L.append("Measured by a computer wired to the gateway, checking the internet every minute.")
+    L.append("")
+    tot = sum(o["secs"] for o in prov)
+    L.append(f"OUTAGES (internet down while the home network itself was working): {len(prov)}"
+             + (f", {dur(tot)} in total, longest {dur(max(o['secs'] for o in prov))}" if prov else ""))
+    for o in prov[:20]:
+        L.append(f"  - {fmt(o['start'])}: down {dur(o['secs'])}" + (" (still down)" if o.get("ongoing") else ""))
+    if len(prov) > 20:
+        L.append(f"  - and {len(prov) - 20} more")
+    if loc:
+        L.append(f"(Not counted: {len(loc)} times the computer couldn't reach the gateway itself.)")
+    L.append("")
+    if sp["n"]:
+        L.append(f"SPEED TESTS: {sp['n']} tests. Average {sp['d']:.0f} Mbps down / {sp['u']:.0f} Mbps up, "
+                 f"slowest {sp['lo']:.0f} Mbps down, average ping {sp['p'] or 0:.0f} ms."
+                 + (f" {slow} tests ({100 * slow / sp['n']:.0f}%) were below {slow_lim} Mbps." if slow_lim else ""))
+    if lat["n"]:
+        L.append(f"LATENCY: average {lat['ms'] or 0:.0f} ms to the internet over {lat['n']} checks; "
+                 f"{lat['spikes'] or 0} checks above 100 ms; {lat['lossy'] or 0} checks with packet loss.")
+    if att_ready():
+        try:
+            ln = gw_line()
+            errs = sum(int(ln.get(k, 0) or 0) for k in ("Receive Errors", "Transmit Errors", "Receive Drops", "Transmit Drops", "Collisions"))
+            L += ["", f"LINE (from the gateway): {ln.get('Line State', '?')}, {ln.get('Current Speed (Mbps)', '?')} Mbps "
+                      f"{ln.get('Current Duplex', '')} link; errors/drops since the gateway's last restart: {errs}"
+                      + (f" (receive errors {ln.get('Receive Errors')}, transmit errors {ln.get('Transmit Errors')}, "
+                         f"receive drops {ln.get('Receive Drops')}, transmit drops {ln.get('Transmit Drops')})" if errs else "") + "."]
+        except Exception as e:
+            log("report line stats failed:", type(e).__name__)
+        try:
+            hist = [r for r in gw_speed_history() if r["ts"] >= since]
+            if hist:
+                L += ["", "GATEWAY SPEED TESTS (the gateway's own built-in test, no Wi-Fi involved):"]
+                for r in hist[:8]:
+                    L.append(f"  - {fmt(r['ts'])}: {'download' if r['dir'] == 'down' else 'upload'} "
+                             + (f"{r['mbps']:.0f} Mbps, {r['ms']:.0f} ms" if r["ok"] else "FAILED"))
+        except Exception as e:
+            log("report gateway speed failed:", type(e).__name__)
+    return {"text": "\n".join(L), "outages": len(prov), "days": days}
+
+
+# ---- Friend ad blocker controls: the optional friend-dns add-on (~/friend-dns) gives friends Pi-hole
+# ad blocking from anywhere. Here: see each friend's use today, turn them off/on, add or remove one. Passwords are never
+# shown: a new friend's link + password go to ~/.config/friend-dns/passwords/<name>.txt on the laptop.
+FRIEND_DIR = Path.home() / ".config" / "friend-dns"
+FRIEND_APP = Path.home() / "friend-dns" / "friend_dns.py"
+
+
+def friends_list():
+    try:
+        st = json.loads((FRIEND_DIR / "friends.json").read_text())
+    except (OSError, ValueError):
+        return {"installed": False, "friends": []}
+    counts, blocked = {}, {}
+    if isinstance(PIHOLE, PiHole) and PIHOLE.ver == 6:
+        try:
+            counts = {x.get("ip"): x.get("count", 0) for x in PIHOLE.v6("/api/stats/top_clients?count=200").get("clients", [])}
+            blocked = {x.get("ip"): x.get("count", 0) for x in PIHOLE.v6("/api/stats/top_clients?blocked=true&count=200").get("clients", [])}
+        except Exception as e:
+            log("friend stats failed:", type(e).__name__)
+    out = []
+    for fid, f in st.get("friends", {}).items():
+        out.append({"name": f["name"], "added": f.get("added"), "on": not (FRIEND_DIR / "paused" / fid).exists(),
+                    "queries": counts.get(f["src"], 0), "blocked": blocked.get(f["src"], 0)})
+    out.sort(key=lambda x: x["name"])
+    return {"installed": True, "friends": out, "pw_dir": "~/.config/friend-dns/passwords"}
+
+
+def friend_action(action, name):
+    name = str(name or "").strip().lower()
+    if not re.fullmatch(r"[a-z0-9-]{1,24}", name):
+        raise ValueError("Use a simple name: small letters, numbers and dashes (up to 24).")
+    if action in ("add", "remove"):
+        names = {f["name"] for f in friends_list()["friends"]}
+        if action == "add" and name in names:
+            raise ValueError(f"{name} already exists.")
+        if action == "remove" and name not in names:
+            raise ValueError("No friend with that name.")
+        rc, out = run([sys.executable, "-I", str(FRIEND_APP), action, name], 20)  # fixed command, checked name
+        if rc != 0:
+            raise ValueError((out or "").strip().splitlines()[-1][:200] if out else "The friend ad blocker refused.")
+        event("info", "friend-dns", f"Friend ad blocker: {name} {'added' if action == 'add' else 'removed'} from the dashboard.", False)
+        return {"ok": True, "msg": f"Added {name}. Their link and password are in ~/.config/friend-dns/passwords/{name}.txt on the laptop."
+                if action == "add" else f"{name} is removed and can't use the ad blocker any more."}
+    if action in ("on", "off"):
+        st = json.loads((FRIEND_DIR / "friends.json").read_text())
+        fid = next((k for k, f in st["friends"].items() if f["name"] == name), None)
+        if not fid:
+            raise ValueError("No friend with that name.")
+        (FRIEND_DIR / "paused").mkdir(mode=0o700, exist_ok=True)
+        flag = FRIEND_DIR / "paused" / fid
+        flag.touch(mode=0o600) if action == "off" else flag.unlink(missing_ok=True)
+        return {"ok": True, "msg": f"{name}: ad blocking {'off (their internet keeps working, without blocking)' if action == 'off' else 'back on'}."}
+    raise ValueError("Unknown action.")
 
 
 def blocked_by_device():
@@ -2938,7 +3702,7 @@ def wifi_neighbors(rescan=False):
         data = {"networks": nets, "ts": int(time.time()), "my_ssid": my_ssid, "note": note}
         _wifi.update({"ts": time.time(), "data": data})
         return data
-    code, out = run(["nmcli", "-t", "-e", "yes", "-f", "IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY", "dev", "wifi", "list",
+    code, out = run(["nmcli", "-t", "-e", "yes", "-f", "IN-USE,SSID,CHAN,FREQ,SIGNAL,SECURITY,BSSID", "dev", "wifi", "list",
                      "--rescan", "yes" if rescan else "auto"], 30)
     nets = []
     for line in out.splitlines():
@@ -2951,7 +3715,7 @@ def wifi_neighbors(rescan=False):
             continue
         nets.append({"mine": f[0] == "*", "ssid": f[1] or "(hidden network)", "channel": ch,
                      "band": "2.4 GHz" if freq < 3000 else "5 GHz" if freq < 5925 else "6 GHz", "signal": sig,
-                     "security": f[5] or "open"})
+                     "security": f[5] or "open", "bssid": (f[6].lower() if len(f) > 6 else "")})
     my_ssid = next((n["ssid"] for n in nets if n["mine"]), None)
     for n in nets:
         n["home"] = n["ssid"] == my_ssid or (my_ssid and n["ssid"].startswith(my_ssid))
@@ -3448,7 +4212,7 @@ def status_body():
                 "config": {"interval": CFG["INTERVAL"], "wan_target": CFG["WAN_TARGET"],
                            "ai": ai_assistant() != "off", "ai_name": AI_TOOLS.get(ai_assistant()), "pihole_controls": CFG["PIHOLE_CONTROLS"] == "1",
                            "pihole_lists": CFG["PIHOLE_LISTS"] == "1",
-                           "system_controls": CFG["SYSTEM_CONTROLS"] == "1",
+                           "system_controls": CFG["SYSTEM_CONTROLS"] == "1", "gw_restart": CFG["SYSTEM_CONTROLS"] == "1" and att_ready(),
                            "ntfy": bool(ntfy_url())}}
     body["gateway"] = {k: v for k, v in body["gateway"].items()}
     return body
@@ -3603,6 +4367,35 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/history":
             hrs = min(720, max(1, int(q.get("hours", "24"))))
             return self._send(200, history(hrs))
+        if path == "/api/bedtimes":
+            return self._send(200, {"groups": bed_groups(), "now": int(time.time()), "bedtimes": bedtimes(), "active": kv_get("bedtime_applied", []) or [],
+                                    "can": isinstance(PIHOLE, PiHole) and CFG["PIHOLE_BLOCK"] == "1"})
+        if path == "/api/friends":
+            if not self._manager():
+                return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+            return self._send(200, friends_list())
+        if path == "/api/announce":
+            return self._send(200, {**announce_cfg(), "labels": ANNOUNCE_KINDS, "ready": bool(_ha_url())})
+        if path in ("/api/gateway/speed", "/api/gateway/connections", "/api/gateway/wifi"):
+            if not att_ready():
+                return self._send(400, {"error": "Gateway sign-in isn't set up."})
+            try:
+                if path == "/api/gateway/speed":
+                    return self._send(200, {"history": gw_speed_history(), "running": GWSPEED["running"], "error": GWSPEED["error"]})
+                if path == "/api/gateway/connections":
+                    return self._send(200, gw_connections())
+                if not self._manager():
+                    return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+                return self._send(200, gw_wifi_channels())
+            except (PermissionError, RuntimeError) as e:
+                return self._send(502, {"error": str(e)})
+            except OSError:
+                return self._send(502, {"error": "The gateway didn't answer. Try again in a minute."})
+        if path == "/api/report/isp":
+            try:
+                return self._send(200, isp_report(int(q.get("days", 30))))
+            except ValueError:
+                return self._send(400, {"error": "bad days"})
         if path == "/api/devices":
             return self._send(200, {"devices": STATE["devices"], "meta": STATE.get("device_meta"), "blocked": BLOCKED,
                                     "can_block": isinstance(PIHOLE, PiHole) and CFG["PIHOLE_BLOCK"] == "1"})
@@ -4032,6 +4825,8 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, system_restart(body.get("what")))
                 except PermissionError as e:
                     return self._send(403, {"error": str(e)})
+                except (RuntimeError, OSError) as e:
+                    return self._send(502, {"error": str(e) if isinstance(e, RuntimeError) else "Couldn't reach the gateway. Try again in a minute."})
             if path == "/api/devices/block":
                 with PH_LOCK:
                     try:
@@ -4042,6 +4837,61 @@ class H(BaseHTTPRequestHandler):
                         return self._send(502, {"error": f"Pi-hole refused the change (HTTP {e.code})."})
                     except RuntimeError as e:
                         return self._send(500, {"error": str(e)})
+            if path == "/api/announce":
+                try:
+                    return self._send(200, save_announce(body))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path in ("/api/gateway/speed", "/api/gateway/wifi"):
+                if not att_ready():
+                    return self._send(400, {"error": "Gateway sign-in isn't set up."})
+                if path == "/api/gateway/wifi" and not self._manager():
+                    return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+                try:
+                    if path == "/api/gateway/speed":
+                        return self._send(200, gw_speedtest())
+                    return self._send(200, gw_set_channel(str(body.get("band")), body.get("channel")))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                except (PermissionError, RuntimeError) as e:
+                    return self._send(502, {"error": str(e)})
+                except OSError:
+                    return self._send(502, {"error": "The gateway didn't answer. Try again in a minute."})
+            if path == "/api/bedgroups":
+                try:
+                    return self._send(200, save_group(body))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path == "/api/bedtimes":
+                try:
+                    return self._send(200, save_bedtime(body))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path == "/api/friends":
+                if not self._manager():
+                    return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+                try:
+                    return self._send(200, friend_action(body.get("action"), body.get("name")))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+            if path == "/api/announce/test":
+                try:
+                    ha_announce("This is a test from your Network Command Center. Alexa announcements are working.")
+                    return self._send(200, {"ok": True})
+                except Exception as e:
+                    return self._send(502, {"error": str(e) if isinstance(e, RuntimeError) else f"Home Assistant didn't take it ({type(e).__name__})."})
+            if path == "/api/report/isp/email":
+                to = alert_emails()
+                if not to:
+                    return self._send(400, {"error": "No alert email is set up (Security tab → Email sending)."})
+                r = isp_report(int(body.get("days", 30)))
+                send_email(to, "Home internet report for your provider", r["text"])
+                return self._send(200, {"ok": True, "to": [mask_email(e) for e in to]})
+            if path == "/api/devices/watch":
+                try:
+                    return self._send(200, set_watch(body.get("mac"), body.get("on"), body.get("minutes", 5)))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
             if path == "/api/devices/delete":
                 try:
                     return self._send(200, delete_device(body.get("mac")))
@@ -4080,6 +4930,7 @@ def main():
     threading.Thread(target=loop, daemon=True).start()
     threading.Thread(target=live_loop, daemon=True).start()
     threading.Thread(target=ha_loop, daemon=True).start()
+    threading.Thread(target=bedtime_loop, daemon=True).start()
     srv = ThreadingHTTPServer((CFG["BIND"], int(CFG["PORT"])), H)
     srv.daemon_threads = True
 

@@ -8,9 +8,11 @@ itself is doing. It sends phone alerts when something breaks.
 - **Devices:** everything on your network, with names you choose, and a "new device joined" alert
 - **Ad blocking** (optional): Pi-hole or AdGuard Home, with live stats, allow/block lists and per-device blocking
 - **Phone access** (optional): open it on your phone from anywhere with Tailscale (free), no router changes
-- **Alerts:** phone notifications (ntfy) and email (Gmail), a weekly report
+- **Alerts:** phone notifications (ntfy) and email (Gmail), a weekly report, and alerts when an important device (a doorbell, a camera) drops off the network
+- **Downtime and bedtime:** no internet for chosen devices or groups of devices on a schedule, or paused right now
+- **Wi-Fi help:** a channel advisor with steps for your router, and a ready-to-paste report for your internet provider
 - **Remote desktop** (optional): control the computer from another one
-- **Three looks:** Sci-fi, Hacker or Clean, plus light/dark and accent colors
+- **Seven looks:** Sci-fi, Hacker, Clean, Glass, Retro arcade, Cozy lo-fi (with its own lo-fi radio) and Night mission control, plus light/dark and accent colors
 - **Light:** about 50-100 MB of memory, plain Python with no extra libraries
 
 ## Looks
@@ -22,6 +24,18 @@ Pick one when you install, and change it any time in **Tools & settings**. Each 
 |---|---|---|
 | [![Sci-fi look](docs/screenshots/look-scifi.png)](docs/screenshots/look-scifi.png) | [![Hacker look](docs/screenshots/look-hacker.png)](docs/screenshots/look-hacker.png) | [![Clean look](docs/screenshots/look-clean.png)](docs/screenshots/look-clean.png) |
 | Dark command center with glowing accents | Black and green terminal | Light, simple and friendly |
+
+New in version 2, each with its own shapes and decorations, not only colors:
+
+| Look | What it's like |
+|---|---|
+| **Glass** | Frosted see-through panels over slowly drifting color, big rounded corners |
+| **Retro arcade** | Neon synthwave sun and moving grid, pixel-notched panels, press-down buttons, a "HI-SCORE" of ads blocked |
+| **Cozy lo-fi** | Warm paper cards, rain on the window, a desk lamp glow, a steaming mug and a lo-fi radio made right in the browser (nothing is streamed) |
+| **Night mission control** | Navy and amber readouts, corner brackets, channel numbers on every panel and a mission clock |
+
+The first time you open the dashboard after an update, a short **What's new** intro plays. Click the version number
+next to the title to watch it again.
 
 ## Which computers it runs on
 
@@ -202,7 +216,7 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
   The **Whole-home setup** guide shows the steps for your router, with your own addresses filled in, and counts how
   many devices are using the ad blocker so you can tell when it's working. The short version is below.
 - **Phone alerts and email:** set them up in the dashboard's **Security** tab.
-- **Change the look:** **Tools & settings → Appearance → Style**. Each browser can pick its own, and Display mode on that browser uses the same style (Sci-fi, Hacker or Clean), theme and accent.
+- **Change the look:** **Tools & settings → Appearance → Style**. Each browser can pick its own, and Display mode on that browser uses the same style (any of the seven), theme and accent.
 - **Default look for everyone:** on the computer itself or a Tailscale device, **Tools & settings → Appearance → Default for everyone** sets the style, theme (dark, light or match the device) and accent color that the dashboard and Display mode start with. Anyone can still pick their own; **Use the default look** goes back to it.
 - **Watch one device's lookups:** on the **Devices** tab press **lookups** next to a device, or pick it in the menu at the top of
   **Live DNS queries** on the ad blocker tab. The feed then shows only that device, live. Lookups show the names you gave your devices.
@@ -213,6 +227,20 @@ It removes the dashboard and asks separately about Pi-hole, AdGuard Home, Tailsc
   dashboard. If Home Assistant stops answering for about a minute you get a phone alert saying whether its box is off the
   network or only the app stopped, and another when it's back on. A quick restart that's too short for a "down"
   alert still gets a "back on" alert. It only checks; it never changes anything in Home Assistant.
+- **Important device alerts:** press **✎** next to a device and tick **🔔 Alert me if this device is off the network**.
+  Pick how long (2 minutes to 1 hour). Your phone gets an alert when it's been gone that long, and another when it's back.
+- **Downtime groups and bedtime:** on the **Devices** tab, **Downtime groups** gives a group of devices (say, the kids'
+  tablets) no internet on a schedule, like school nights 21:30 to 07:00, or right now for 30 minutes to 2 hours. A single
+  device can have its own bedtime in its **✎** editor. Both need Pi-hole with `PIHOLE_BLOCK=1`, and they only lift blocks they made themselves.
+- **Report for your internet provider:** **Internet → Outage report → Report for your internet provider** builds a
+  short text with outages on the provider's side, speed tests and delays, ready to paste into a support chat or email to
+  yourself. It lists no account details or device names.
+- **Wi-Fi channel advisor:** **Internet → Wi-Fi neighbors** suggests the quietest channel for each of your radios, with
+  step-by-step instructions for AT&T, Xfinity, Spectrum, Verizon, TP-Link, Netgear, ASUS and mesh systems.
+- **Alexa announcements** (with Home Assistant): **Tools → Alexa announcements** speaks chosen alerts on your Echo
+  speakers, with quiet hours. It calls a Home Assistant script (`HA_ANNOUNCE_SCRIPT`, default `script.alexa_announcement`)
+  with `message` and `chime` fields, and needs an access token in `~/.config/ncc/ha-token`. Off until you switch it on.
+- **Live DNS queries** fold repeats into one line with a count (×144), so one chatty device can't push everyone else off the list.
 - **Delete a device from the inventory:** press **✎** next to it, then **🗑 Delete**. Its name, type and company are forgotten.
   A device that's still on your network shows up again on the next scan as a new, unnamed device.
 - **Using the computer yourself for a while?** Press **⏸ Pause** at the top of the dashboard (on the computer itself).
@@ -277,7 +305,8 @@ Manual; Windows: Settings → Network → your network → DNS server assignment
   yourself, and it uses passwords plus emailed sign-in codes. **Forgot password?** on the sign-in page emails a reset
   code to the address on that account. Every reset sends your phone an alert, and the page never says whether a
   username exists.
-- It never signs in to your router or changes its settings, firewall or Wi-Fi. On Windows it adds Windows Firewall
+- It never signs in to your router or changes its settings unless you save an AT&T gateway's access code (see
+  [AT&T gateways](#att-gateways)); even then it only changes something when you press a button and confirm. On Windows it adds Windows Firewall
   rules only for what you picked (ad blocker, Remote Desktop), limited to your home network and Tailscale.
 - Passwords live in `~/.config/ncc/secrets.env` (Windows: `C:\Users\<you>\.config\ncc\secrets.env`), readable only by you, and
   never in this folder.
@@ -288,6 +317,18 @@ Manual; Windows: Settings → Network → your network → DNS server assignment
 
 On AT&T gateways (BGW210 / BGW320), the installer notices and turns on extra router stats read from the gateway's own
 status pages: whole-home internet speed, data usage, and the device list. Other routers get everything else.
+
+**Optional: let the dashboard sign in to the gateway.** Add the Device Access Code printed on the gateway's sticker to
+`~/.config/ncc/secrets.env` as `GATEWAY_ACCESS_CODE=...`, set `SYSTEM_CONTROLS=1` in `config/ncc.env`, and restart.
+Then you also get:
+- **⚡ Test at the gateway:** the gateway's own speed test, which measures the line with no Wi-Fi or computer in the way.
+- **Who's using the internet now:** open connections per device, from the gateway's connection table.
+- **Line health** (errors, drops, link speed) and the gateway's speed tests in the report for your provider.
+- **Apply on gateway** buttons in the Wi-Fi channel advisor (only for the gateway's own radios, with Undo), and
+  **Restart 2.4 GHz / 5 GHz Wi-Fi** and **Restart router** buttons in **Tools → Restart**. Each asks you to confirm.
+
+The code is only sent to the gateway itself. If the gateway refuses it, the dashboard waits 30 minutes before trying
+again so the gateway doesn't lock you out.
 
 ## Settings file
 

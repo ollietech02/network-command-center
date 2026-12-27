@@ -77,6 +77,11 @@ const TOKEN="__CSRF__",MODE="__MODE__";  // pin = Tailscale device, web = open w
 const $=id=>document.getElementById(id);
 if(MODE!=="pin"){$("pin-f").hidden=true;$("pin").removeAttribute("autofocus")}
 if(MODE==="web"){$("web-f").hidden=false;$("lead").textContent="Sign in with your username and password";$("user").focus()}
+// Password managers fill hidden boxes too: switch off every box this page isn't using, so autofill lands in the right one
+const dis=(sel,on)=>document.querySelectorAll(sel+" input").forEach(i=>i.disabled=on);
+if(MODE!=="pin")dis("#pin-f",true);
+if(MODE!=="web")dis("#web-f",true);
+dis("#reset-f",true);
 if(MODE==="blocked"){$("go").hidden=true}
 if(MODE==="off"){$("lead").textContent="Web access is turned off. It can be turned on from the laptop or a Tailscale device (Security tab).";$("go").hidden=true}
 let PENDING=null;  // web sign-in, step 2: the code emailed after a correct password
@@ -104,7 +109,7 @@ function codeStep(to){$("web-f").hidden=true;$("code-f").hidden=false;$("lead").
 // Forgot password: 1) username → a code is emailed to that account's sign-in email, 2) code + new password → signed in
 let RESET=null,RMODE=false;
 const RSAVE="ncc-reset",rsave=v=>{try{v?localStorage.setItem(RSAVE,JSON.stringify(v)):localStorage.removeItem(RSAVE)}catch{}};
-function resetStep(user,pending){RMODE=true;RESET=pending||null;$("web-f").hidden=true;$("code-f").hidden=true;$("reset-f").hidden=false;
+function resetStep(user,pending){RMODE=true;RESET=pending||null;dis("#web-f",true);dis("#reset-f",false);$("web-f").hidden=true;$("code-f").hidden=true;$("reset-f").hidden=false;
   $("r-user").value=user||$("user").value||"";$("r-step2").hidden=!RESET;$("r-user").disabled=!!RESET;
   $("lead").textContent=RESET?`If "${$("r-user").value}" is an account here, we emailed a 6-digit code to its sign-in email. Enter it and pick a new password (check Junk if it's not there).`
     :"Forgot your password? Type your username and we'll email a reset code to the address on your account.";

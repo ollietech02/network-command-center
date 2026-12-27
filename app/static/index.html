@@ -14,14 +14,14 @@
 <meta name="apple-mobile-web-app-title" content="NCC">
 <script>
 // theme before first paint: "dark" | "light" | "auto" (follow the device), remembered per browser.
-// Style = the overall look: "scifi" | "hacker" | "clean". The server fills in the default look for everyone
+// Style = the overall look: "scifi" | "hacker" | "clean" | "glass" | "arcade" | "cozy" | "mission". The server fills in the default look for everyone
 // (Tools & settings -> Appearance -> Default for everyone); a choice made in this browser wins over it.
 (function(){const DS="__STYLE__",dt="__THEME__",DA="__ACCENT__";let t=dt;try{t=localStorage.getItem("ncc-theme")||dt}catch(e){}
   const set=()=>document.documentElement.dataset.theme=t==="auto"?(matchMedia("(prefers-color-scheme: light)").matches?"light":"dark"):t;
   set();try{matchMedia("(prefers-color-scheme: light)").addEventListener("change",()=>{if(t==="auto")set()})}catch(e){}
   window.nccLook=()=>{const d=document.documentElement;let z=1,a="cyan",y=DS;
     try{z=JSON.parse(localStorage.getItem("ncc-size")||"1");a=JSON.parse(localStorage.getItem("ncc-accent")||JSON.stringify(DA));y=JSON.parse(localStorage.getItem("ncc-style")||"null")||DS}catch(e){}
-    if(!["scifi","hacker","clean"].includes(y))y="scifi";
+    if(!["scifi","hacker","clean","glass","arcade","cozy","mission"].includes(y))y="scifi";
     d.style.zoom=z;d.dataset.accent=a;d.dataset.style=y};nccLook();
   window.nccStyleDefault=DS;
   window.nccTheme=v=>{t=v;try{localStorage.setItem("ncc-theme",v)}catch(e){}set()};window.nccThemeGet=()=>t;
@@ -90,6 +90,190 @@
 :root[data-style="clean"] .tile .big{font-family:system-ui,sans-serif}
 :root[data-style="clean"] nav.views a{text-transform:none;letter-spacing:0;font-family:system-ui,sans-serif;font-size:14px}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,"Ubuntu",sans-serif}
+/* ===== New looks (2026-12-23): glass, arcade, cozy (lo-fi), mission. Each changes shapes, type and decorations,
+   not only colors. Decorations live in #decor and only show for their look. */
+.nofeat{display:none!important}
+#decor{position:fixed;inset:0;pointer-events:none;z-index:0;overflow:hidden}
+#decor>*{display:none}
+.dc-met,.dc-arc,#lofi{display:none}
+header{z-index:6}
+@media (prefers-reduced-motion:reduce){#decor *{animation:none!important}}
+
+/* ---- Glass: frosted see-through panels over slowly drifting color, big soft corners */
+:root[data-style="glass"]{--mono:system-ui,"Ubuntu","Segoe UI",sans-serif;
+  --bg:#0b0f24;--panel:rgba(255,255,255,.07);--panel2:rgba(255,255,255,.10);--line:rgba(255,255,255,.16);--line2:rgba(255,255,255,.28);
+  --ink:#f3f5ff;--ink2:#c7cbea;--muted:#9196c0;--sunk:rgba(255,255,255,.07);--grid:rgba(255,255,255,.09);--rule:rgba(255,255,255,.08);
+  --field:rgba(255,255,255,.08);--hdr:rgba(16,20,48,.35);--warnbg:rgba(250,178,25,.12)}
+:root[data-style="glass"][data-theme="light"]{--bg:#e8ebff;--panel:rgba(255,255,255,.55);--panel2:rgba(255,255,255,.7);--line:rgba(255,255,255,.85);
+  --line2:rgba(120,130,200,.35);--ink:#151935;--ink2:#3d4371;--muted:#6b7099;--sunk:rgba(30,40,110,.07);--grid:rgba(30,40,110,.09);
+  --rule:rgba(30,40,110,.08);--field:rgba(255,255,255,.7);--hdr:rgba(255,255,255,.45)}
+:root[data-style="glass"] body{background:var(--bg)}
+:root[data-style="glass"] body::before{display:none}
+:root[data-style="glass"] .dc-blobs{display:block;position:absolute;inset:0}
+.dc-blobs i{position:absolute;width:46vmax;height:46vmax;border-radius:50%;filter:blur(60px);opacity:.75;animation:drift 38s ease-in-out infinite alternate}
+.dc-blobs i:nth-child(1){background:var(--cyan);left:-12vmax;top:-10vmax}
+.dc-blobs i:nth-child(2){background:#ff5fa2;right:-14vmax;top:18vh;animation-duration:46s;animation-delay:-12s}
+.dc-blobs i:nth-child(3){background:#6b5cff;left:28vw;bottom:-22vmax;animation-duration:52s;animation-delay:-24s}
+:root[data-theme="light"] .dc-blobs i{opacity:.6}
+@keyframes drift{to{transform:translate(9vw,7vh) scale(1.15)}}
+:root[data-style="glass"] .panel{background:var(--panel);border:1px solid var(--line);border-radius:24px;
+  backdrop-filter:blur(22px) saturate(170%);-webkit-backdrop-filter:blur(22px) saturate(170%);box-shadow:0 10px 40px rgba(0,0,0,.18),inset 0 1px 0 rgba(255,255,255,.18)}
+:root[data-style="glass"] .panel::before{display:none}
+:root[data-style="glass"] .panel h2{font:600 15px system-ui,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+:root[data-style="glass"] header{background:var(--hdr);backdrop-filter:blur(24px) saturate(170%);border-bottom:1px solid var(--line)}
+:root[data-style="glass"] .brand{font:600 17px system-ui,sans-serif;letter-spacing:0;text-transform:none}
+:root[data-style="glass"] .tile .big{font:300 34px system-ui,sans-serif;letter-spacing:-.02em}
+:root[data-style="glass"] .chip{border-radius:999px;text-transform:none;letter-spacing:0;border-color:transparent;backdrop-filter:blur(8px)}
+:root[data-style="glass"] button,:root[data-style="glass"] select,:root[data-style="glass"] input{border-radius:999px;backdrop-filter:blur(10px)}
+:root[data-style="glass"] nav.views a{text-transform:none;letter-spacing:0;font-family:system-ui,sans-serif;font-size:14px;border-radius:999px}
+:root[data-style="glass"] .dot{box-shadow:none}
+
+/* ---- Retro arcade: synthwave grid and sun, pixel-notched panels, chunky press-down buttons */
+:root[data-style="arcade"][data-theme]{color-scheme:dark;
+  --bg:#0a0014;--panel:#13002b;--panel2:#1b0639;--line:#4c1a85;--line2:#ff2bd6;--ink:#fdf6ff;--ink2:#ffd23f;--muted:#b892e6;
+  --cyan:#00f0ff;--blue:#00f0ff;--teal:#39ff14;--good:#39ff14;--warn:#ffd23f;--serious:#ff7b00;--crit:#ff2b4e;
+  --sunk:#1e0842;--grid:#2c0e5a;--rule:#2a0c52;--field:#0d0020;--warnbg:#2a2000;--code:#7ff8ff;--strong:#fff;--hdr:rgba(10,0,20,.9);
+  --mono:"DejaVu Sans Mono","Courier New",ui-monospace,monospace}
+:root[data-style="arcade"] body{background:linear-gradient(180deg,#0a0014 0%,#1a0033 55%,#3a0050 100%) fixed}
+:root[data-style="arcade"] body::before{display:none}
+:root[data-style="arcade"] .dc-stars{display:block;position:absolute;inset:0 0 40% 0;
+  background-image:radial-gradient(1.5px 1.5px at 12% 18%,#fff,transparent),radial-gradient(1px 1px at 33% 42%,#ffd23f,transparent),
+  radial-gradient(1.5px 1.5px at 58% 12%,#fff,transparent),radial-gradient(1px 1px at 77% 33%,#00f0ff,transparent),radial-gradient(1.5px 1.5px at 90% 8%,#fff,transparent),
+  radial-gradient(1px 1px at 22% 66%,#fff,transparent),radial-gradient(1px 1px at 66% 58%,#ff2bd6,transparent);animation:twinkle 4s steps(2) infinite}
+@keyframes twinkle{50%{opacity:.55}}
+:root[data-style="arcade"] .dc-sun{display:block;position:absolute;left:50%;bottom:30vh;width:38vmin;height:38vmin;transform:translateX(-50%);border-radius:50%;
+  background:linear-gradient(180deg,#ffd23f 0%,#ff7b00 45%,#ff2bd6 100%);opacity:.35;
+  -webkit-mask:repeating-linear-gradient(180deg,#000 0 14px,transparent 14px 20px);mask:repeating-linear-gradient(180deg,#000 0 60%,transparent 60% 64%,#000 64% 72%,transparent 72% 78%,#000 78% 84%,transparent 84% 92%,#000 92%)}
+:root[data-style="arcade"] .dc-grid{display:block;position:absolute;left:-50%;right:-50%;bottom:0;height:32vh;
+  background-image:linear-gradient(#ff2bd6 2px,transparent 2px),linear-gradient(90deg,#ff2bd6 2px,transparent 2px);background-size:60px 60px;
+  transform:perspective(300px) rotateX(62deg);transform-origin:bottom;opacity:.45;animation:gridrun 1.6s linear infinite;
+  -webkit-mask:linear-gradient(transparent,#000 40%);mask:linear-gradient(transparent,#000 40%)}
+@keyframes gridrun{to{background-position:0 60px}}
+:root[data-style="arcade"] .panel{border:3px solid var(--line);border-radius:0;background:rgba(19,0,43,.92);
+  clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% calc(100% - 10px),calc(100% - 10px) 100%,10px 100%,0 calc(100% - 10px),0 10px)}
+:root[data-style="arcade"] .panel:hover{border-color:var(--line2)}
+:root[data-style="arcade"] .panel::before{display:none}
+:root[data-style="arcade"] .panel h2{color:var(--ink2);letter-spacing:.14em;text-shadow:2px 2px 0 #ff2bd6;font-weight:700}
+:root[data-style="arcade"] .panel h2::before{content:"▶";color:var(--cyan);animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+:root[data-style="arcade"] .tile .big{color:var(--cyan);text-shadow:3px 3px 0 #ff2bd6;font-weight:700}
+:root[data-style="arcade"] .tile .big small,:root[data-style="arcade"] .panel h2 .sub{text-shadow:none}
+:root[data-style="arcade"] .brand{color:var(--ink2);text-shadow:2px 2px 0 #ff2bd6;font-weight:700}
+:root[data-style="arcade"] button{border-radius:0;border:0;background:#ff2bd6;color:#fff;font-weight:700;letter-spacing:.06em;box-shadow:0 4px 0 #85106f;transition:transform .05s}
+:root[data-style="arcade"] button:active{transform:translateY(3px);box-shadow:0 1px 0 #85106f}
+:root[data-style="arcade"] input,:root[data-style="arcade"] select{border-radius:0;border-width:2px}
+:root[data-style="arcade"] .chip{border-radius:0;border-width:2px}
+:root[data-style="arcade"] .dc-arc{display:inline-block;color:var(--ink2);font-weight:700;letter-spacing:.12em;text-shadow:2px 2px 0 #ff2bd6}
+
+/* ---- Cozy lo-fi: warm paper cards, rain on the window, a desk lamp glow, a steaming mug and a lo-fi radio */
+:root[data-style="cozy"][data-theme]{
+  --bg:#1d1511;--panel:#2a1f19;--panel2:#31251e;--line:#4a382c;--line2:#6d5343;--ink:#f5e8d6;--ink2:#dcc2a2;--muted:#a58a72;
+  --cyan:#f2a86a;--blue:#8fb3c9;--teal:#9cc5a1;--good:#8cc084;--warn:#f2c46d;--serious:#e48f62;--crit:#e06666;
+  --sunk:#231a15;--grid:#3a2c23;--rule:#3a2c23;--field:#18110d;--warnbg:#2d2414;--code:#f6d7b0;--strong:#fff6ea;--hdr:rgba(29,21,17,.82);
+  --mono:"DejaVu Sans Mono",ui-monospace,monospace}
+:root[data-style="cozy"][data-theme="light"]{color-scheme:light;
+  --bg:#f4eadb;--panel:#fffaf1;--panel2:#fbf2e4;--line:#e5d3bb;--line2:#d2b896;--ink:#3b2a1e;--ink2:#6b5240;--muted:#9a826d;
+  --cyan:#c0703a;--blue:#4f7a96;--teal:#4f8a5a;--good:#4f8a46;--warn:#b9811c;--serious:#b8612c;--crit:#b84141;
+  --sunk:#f0e3d0;--grid:#eadbc6;--rule:#ecdfcc;--field:#fffdf8;--warnbg:#fff2d6;--code:#8a4a1f;--strong:#1e140c;--hdr:rgba(244,234,219,.88)}
+:root[data-style="cozy"] html,:root[data-style="cozy"] body{font-family:"Nunito","Ubuntu",system-ui,sans-serif}
+:root[data-style="cozy"] body{background:radial-gradient(900px 600px at 100% 0,rgba(255,190,120,.10),transparent 60%),var(--bg)}
+:root[data-style="cozy"] body::before{display:none}
+:root[data-style="cozy"] .panel{border-radius:20px;border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.22);
+  background:radial-gradient(rgba(255,255,255,.025) 1px,transparent 1px) 0 0/6px 6px,linear-gradient(180deg,var(--panel2),var(--panel))}
+:root[data-style="cozy"][data-theme="light"] .panel{box-shadow:0 6px 18px rgba(120,80,40,.10);background:radial-gradient(rgba(120,80,40,.035) 1px,transparent 1px) 0 0/6px 6px,linear-gradient(180deg,var(--panel2),var(--panel))}
+:root[data-style="cozy"] .panel::before{display:none}
+:root[data-style="cozy"] .panel h2{font:italic 600 16px Georgia,"DejaVu Serif",serif;letter-spacing:0;text-transform:none;color:var(--ink)}
+:root[data-style="cozy"] .panel h2 .sub{font:13px "Nunito",system-ui,sans-serif}
+:root[data-style="cozy"] .brand{font:italic 600 18px Georgia,serif;letter-spacing:0;text-transform:none}
+:root[data-style="cozy"] .brand::before{content:"☕ "}
+:root[data-style="cozy"] .tile .big{font:600 30px Georgia,serif}
+:root[data-style="cozy"] .chip{border-radius:999px;text-transform:none;letter-spacing:.01em}
+:root[data-style="cozy"] button,:root[data-style="cozy"] select,:root[data-style="cozy"] input{border-radius:12px}
+:root[data-style="cozy"] nav.views a{text-transform:none;letter-spacing:0;font:15px Georgia,serif}
+:root[data-style="cozy"] .dot{box-shadow:none}
+:root[data-style="cozy"] .dc-rain{display:block;position:absolute;inset:-20% 0 0 0;opacity:.13;
+  background-image:repeating-linear-gradient(105deg,transparent 0 22px,rgba(200,220,255,.9) 22px 23px,transparent 23px 61px),
+  repeating-linear-gradient(100deg,transparent 0 37px,rgba(200,220,255,.6) 37px 38px,transparent 38px 89px);
+  background-size:300px 240px,420px 330px;animation:rain .9s linear infinite}
+:root[data-style="cozy"][data-theme="light"] .dc-rain{opacity:.08;filter:invert(.6)}
+@keyframes rain{to{background-position:-60px 240px,-80px 330px}}
+:root[data-style="cozy"] .dc-lamp{display:block;position:absolute;right:-10vw;top:-12vh;width:55vw;height:55vh;
+  background:radial-gradient(closest-side,rgba(255,196,120,.16),transparent);animation:flicker 7s ease-in-out infinite}
+@keyframes flicker{40%{opacity:.85}45%{opacity:1}70%{opacity:.92}}
+:root[data-style="cozy"] .dc-plant{display:block;position:absolute;right:14px;bottom:6px;font-size:54px;opacity:.75;filter:saturate(.8)}
+:root[data-style="cozy"] #lofi{display:flex}
+#lofi{position:fixed;left:14px;bottom:14px;z-index:7;align-items:center;gap:10px;padding:8px 14px 8px 10px;border-radius:999px;
+  background:var(--panel2);border:1px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.3);font:13px "Nunito",system-ui,sans-serif;color:var(--ink2)}
+#lofi .mug{position:relative;font-size:22px;line-height:1}
+#lofi .mug i{position:absolute;left:7px;top:-4px;width:4px;height:12px;border-radius:50%;background:var(--ink2);opacity:0;filter:blur(1.5px);animation:steam 3s ease-out infinite}
+#lofi .mug i:nth-child(2){left:12px;animation-delay:1s}#lofi .mug i:nth-child(3){left:3px;animation-delay:2s}
+@keyframes steam{0%{opacity:0;transform:translateY(0) scaleX(1)}30%{opacity:.5}100%{opacity:0;transform:translateY(-18px) scaleX(2.2)}}
+#lofi button{border-radius:999px;padding:4px 12px}
+#lofi input{width:70px;accent-color:var(--cyan)}
+#lofi .cat{font-size:18px}
+#lofi.on .cat{animation:bob 1.66s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-2px) rotate(-4deg)}}
+
+/* ---- Night mission control: navy and amber readouts, corner brackets on every panel, channel numbers, mission clock */
+:root[data-style="mission"][data-theme]{color-scheme:dark;
+  --bg:#030812;--panel:#06101e;--panel2:#081526;--line:#18304d;--line2:#ffb000;--ink:#ffd58a;--ink2:#e8a63c;--muted:#8d6c3e;
+  --cyan:#ffb000;--blue:#4fd1ff;--teal:#4fd1ff;--good:#7dff6a;--warn:#ffd000;--serious:#ff8a3d;--crit:#ff4040;
+  --sunk:#0a1424;--grid:#122540;--rule:#10203a;--field:#020610;--warnbg:#1e1800;--code:#ffe0a3;--strong:#fff0cc;--hdr:rgba(3,8,18,.9);
+  --mono:"DejaVu Sans Mono",ui-monospace,monospace}
+:root[data-style="mission"] html,:root[data-style="mission"] body{font-family:var(--mono)}
+:root[data-style="mission"] body{background:radial-gradient(1000px 700px at 50% -20%,rgba(79,209,255,.07),transparent 60%),var(--bg);counter-reset:ch}
+:root[data-style="mission"] body::before{background-image:radial-gradient(rgba(255,176,0,.10) 1px,transparent 1px);background-size:22px 22px}
+:root[data-style="mission"] .dc-sweep{display:block;position:absolute;left:0;right:0;height:120px;top:-120px;
+  background:linear-gradient(180deg,transparent,rgba(255,176,0,.05),transparent);animation:sweep 9s linear infinite}
+@keyframes sweep{to{top:100%}}
+:root[data-style="mission"] .panel{border-radius:0;background:linear-gradient(180deg,var(--panel2),var(--panel));counter-increment:ch}
+:root[data-style="mission"] .panel::before{content:"";inset:-1px;width:auto;height:auto;border:0;border-radius:0;opacity:.9;
+  background:linear-gradient(var(--cyan),var(--cyan)) top left/16px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) top left/2px 16px no-repeat,
+  linear-gradient(var(--cyan),var(--cyan)) top right/16px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) top right/2px 16px no-repeat,
+  linear-gradient(var(--cyan),var(--cyan)) bottom left/16px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) bottom left/2px 16px no-repeat,
+  linear-gradient(var(--cyan),var(--cyan)) bottom right/16px 2px no-repeat,linear-gradient(var(--cyan),var(--cyan)) bottom right/2px 16px no-repeat;pointer-events:none}
+:root[data-style="mission"] .panel h2{color:var(--ink);text-shadow:0 0 6px rgba(255,176,0,.45)}
+:root[data-style="mission"] .panel h2::before{content:"CH-" counter(ch,decimal-leading-zero);color:var(--blue);font-weight:400;letter-spacing:.08em;
+  border:1px solid rgba(79,209,255,.4);padding:0 5px;font-size:10px}
+:root[data-style="mission"] .tile .big{color:var(--ink);text-shadow:0 0 10px rgba(255,176,0,.5)}
+:root[data-style="mission"] .brand{text-shadow:0 0 8px rgba(255,176,0,.5)}
+:root[data-style="mission"] button,:root[data-style="mission"] input,:root[data-style="mission"] select{border-radius:0}
+:root[data-style="mission"] button{text-transform:uppercase;letter-spacing:.08em;font-size:11px}
+:root[data-style="mission"] .chip{border-radius:0}
+/* ---- "What's new" intro: plays once per browser after an update; replay by clicking the version number */
+#intro{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;flex-direction:column;
+  background:radial-gradient(1200px 800px at 50% 40%,color-mix(in srgb,var(--cyan) 18%,var(--bg)),var(--bg) 70%);color:var(--ink);overflow:hidden;transition:background .6s}
+#intro.see{background:color-mix(in srgb,var(--bg) 35%,transparent)}
+#intro.see .scene{background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(10px);border:1px solid var(--line2);border-radius:22px;padding:26px 34px}
+#intro .bars{position:absolute;top:14px;left:20px;right:20px;display:flex;gap:6px}
+#intro .bars i{flex:1;height:3px;border-radius:2px;background:color-mix(in srgb,var(--ink) 18%,transparent);overflow:hidden}
+#intro .bars i b{display:block;height:100%;width:0;background:var(--cyan)}
+#intro .bars i.done b{width:100%}#intro .bars i.cur b{animation:fillbar var(--d) linear forwards}
+@keyframes fillbar{to{width:100%}}
+#intro .ctl{position:absolute;bottom:22px;display:flex;gap:10px}
+#intro .skip{position:absolute;top:30px;right:20px}
+#intro .scene{text-align:center;max-width:760px;padding:0 24px}
+#intro .ico{font-size:88px;line-height:1;display:inline-block;animation:pop .7s cubic-bezier(.2,1.6,.4,1) both;filter:drop-shadow(0 0 24px color-mix(in srgb,var(--cyan) 60%,transparent))}
+#intro h1{font:700 44px/1.1 system-ui,sans-serif;margin:18px 0 10px;letter-spacing:-.02em;animation:rise .6s .15s both}
+#intro p{font-size:19px;color:var(--ink2);margin:0 auto;max-width:620px;animation:rise .6s .3s both}
+#intro .chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+#intro .chips span{border:1px solid var(--line2);border-radius:999px;padding:5px 12px;font-size:14px;color:var(--ink);background:color-mix(in srgb,var(--panel) 80%,transparent);animation:rise .5s both}
+#intro .logo{font:800 120px/1 var(--mono);letter-spacing:.12em;color:var(--cyan);text-shadow:0 0 40px color-mix(in srgb,var(--cyan) 70%,transparent)}
+#intro .logo span{display:inline-block;animation:drop .8s cubic-bezier(.2,1.4,.4,1) both}
+#intro .logo span:nth-child(2){animation-delay:.12s}#intro .logo span:nth-child(3){animation-delay:.24s}
+#intro .v2{font:700 26px var(--mono);letter-spacing:.5em;margin-top:14px;animation:glitch 1.2s .8s both}
+#intro .ring{position:absolute;left:50%;top:50%;width:20px;height:20px;border:2px solid var(--cyan);border-radius:50%;transform:translate(-50%,-50%);animation:ring 2.4s ease-out infinite;opacity:0}
+#intro .ring:nth-child(2){animation-delay:.8s}#intro .ring:nth-child(3){animation-delay:1.6s}
+@keyframes ring{0%{opacity:.7;width:20px;height:20px}100%{opacity:0;width:900px;height:900px}}
+@keyframes pop{0%{transform:scale(0) rotate(-20deg);opacity:0}100%{transform:none;opacity:1}}
+@keyframes rise{0%{transform:translateY(24px);opacity:0}100%{transform:none;opacity:1}}
+@keyframes drop{0%{transform:translateY(-120px) scale(1.4);opacity:0}100%{transform:none;opacity:1}}
+@keyframes glitch{0%{opacity:0;clip-path:inset(0 100% 0 0)}20%{opacity:1;transform:translateX(-6px);text-shadow:3px 0 #ff2bd6,-3px 0 #00f0ff}
+  40%{transform:translateX(4px)}60%{transform:none;text-shadow:none}100%{clip-path:inset(0 0 0 0);opacity:1}}
+@media (prefers-reduced-motion:reduce){#intro *{animation-duration:.01s!important;animation-iteration-count:1!important}}
+#ver{cursor:pointer}
+:root[data-style="mission"] .dc-met{display:inline-block;color:var(--blue);letter-spacing:.1em;border:1px solid rgba(79,209,255,.35);padding:2px 8px}
+
 body{background:
   radial-gradient(1200px 600px at 80% -10%,rgba(63,208,230,.07),transparent 60%),
   radial-gradient(900px 500px at -10% 110%,rgba(57,135,229,.06),transparent 60%),
@@ -380,13 +564,17 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
 </style>
 </head>
 <body>
+<div id="decor" aria-hidden="true"><div class="dc-blobs"><i></i><i></i><i></i></div><div class="dc-stars"></div><div class="dc-sun"></div><div class="dc-grid"></div>
+  <div class="dc-rain"></div><div class="dc-lamp"></div><div class="dc-plant">🪴</div><div class="dc-sweep"></div></div>
+<div id="lofi" title="Lo-fi radio, made right here in your browser (nothing is streamed)"><span class="mug">☕<i></i><i></i><i></i></span>
+  <button id="lofi-btn">▶ lo-fi radio</button><input id="lofi-vol" type="range" min="0" max="100" value="45" aria-label="Lo-fi volume"><span class="cat">🐈</span></div>
 <header>
   <div class="brand"><b>NCC</b><span class="full"> // Network Command Center</span> <span id="ver" class="sub"></span></div>
   <span id="overall" class="chip info"><span class="dot"></span>Initializing</span>
   <span id="live" class="chip live-chip stale" title="Live stream status"><span class="dot"></span>Connecting</span>
   <span id="bat" class="chip info" hidden></span>
   <button id="menu-btn" aria-expanded="false" aria-controls="views-nav" title="Tabs and buttons"><span id="menu-cur">Menu</span><span class="ham" aria-hidden="true">☰</span></button>
-  <div class="hdr-right"><div class="clock" aria-live="off"><b id="clock-t">--:--:--</b><span id="clock-d"></span></div><button id="refresh" title="Run all checks now">⟳ Re-check</button><button id="pause-btn" title="Using the computer yourself for a while? Switch off public web access and automatic speed tests, and have them come back by themselves" hidden>⏸ Pause</button><button id="hdr-out" title="Sign this browser out" hidden>⎋ Log out</button><a id="tvmode" href="/wall" title="Big read-only screen for a TV or spare monitor, opens in full screen">▣ Display mode</a><button id="fs" title="Full screen (press F; Esc to leave)">⛶ Full screen</button></div>
+  <div class="hdr-right"><span id="met" class="dc-met"></span><span id="arc" class="dc-arc"></span><div class="clock" aria-live="off"><b id="clock-t">--:--:--</b><span id="clock-d"></span></div><button id="refresh" title="Run all checks now">⟳ Re-check</button><button id="pause-btn" title="Using the laptop yourself for a while? Switch off public web access, remote desktop and automatic speed tests, and have them come back by themselves" hidden>⏸ Pause</button><button id="hdr-out" title="Sign this browser out" hidden>⎋ Log out</button><a id="tvmode" href="/wall" title="Big read-only screen for a TV or spare monitor, opens in full screen">▣ Display mode</a><button id="fs" title="Full screen (press F; Esc to leave)">⛶ Full screen</button></div>
   <nav class="views" id="views-nav" aria-label="Dashboards">
     <a href="#/" data-view="overview">Overview</a><a href="#/internet" data-view="internet">Internet</a>
     <a href="#/devices" data-view="devices">Devices <span class="bd" id="bd-devices"></span></a><a href="#/pihole" data-view="pihole">Pi-hole <span class="bd" id="bd-pihole"></span></a>
@@ -450,10 +638,15 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
     <div class="sp-top"><div id="sp-now" class="sp-now"></div><button id="sp-run">▶ Run speed test</button></div>
     <div class="cols2"><div><div class="meter-row"><span>Download</span><span></span></div><svg class="chart" id="ch-spd"></svg></div>
       <div><div class="meter-row"><span>Upload</span><span></span></div><svg class="chart" id="ch-spu"></svg></div></div>
-    <p class="note">Measured from this laptop over Wi-Fi to Cloudflare (about 45 MB per test), so it can read lower than your plan's speed when Wi-Fi is the bottleneck. Run it a few times at different hours before calling your internet provider.</p>
+    <p class="note">Measured from this laptop to Cloudflare (about 45 MB per test), so the laptop and its connection can make it read lower than your plan's speed. Run it a few times at different hours before calling your internet provider.</p>
+    <div id="gws" style="border-top:1px solid var(--line);margin-top:8px;padding-top:8px"></div>
   </section>
   <section class="panel c6" data-v="internet"><h2>Outage report <span class="sub" id="out-sub">last 30 days</span></h2>
     <div id="out-sum" class="out-sum"></div>
+    <p style="margin:6px 0"><button id="isp-rep">📋 Report for your internet provider</button></p>
+    <div id="isp-box" hidden><textarea id="isp-txt" readonly rows="14" style="width:100%;font:12px/1.4 var(--mono,monospace)"></textarea>
+      <p class="sm"><button id="isp-copy">Copy</button> <button id="isp-mail">✉ Email it to me</button> <span id="isp-msg" class="muted"></span><br>
+      Paste it into AT&amp;T support chat, or read it out on the phone. It lists only outages on their side (not Wi-Fi problems in the house), speed tests and delays. No account details or device names.</p></div>
     <div class="tbl-wrap" style="max-height:260px;overflow:auto"><table><thead><tr><th>Started</th><th>Lasted</th><th>Where</th></tr></thead><tbody id="out-tb"></tbody></table></div>
     <p class="note">Built from the internet check every 60 s. An outage is 2+ failed checks in a row; a single failed check is listed as a blip. “Wi-Fi / laptop ↔ gateway” means this laptop couldn't reach the gateway either, so the internet itself may have been fine for everyone else. Time when this laptop was off isn't counted.</p>
   </section>
@@ -461,6 +654,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
     <div id="du"></div>
     <p class="note">Everything your home sent and received on the internet, counted from the router's own counters every minute (AT&amp;T gateways only, set ROUTER=att). Time the laptop was off is added to the day it came back.</p>
   </section>
+  <section class="panel c6" data-v="only internet"><h2>Who's using the internet now <span class="sub" id="gwc-sub">from the gateway</span></h2><div id="gwc"></div></section>
   <section class="panel c6" data-v="internet"><h2>Website checker <span class="sub" id="ws-sub">every 5 min · phone alert if one goes down</span></h2>
     <div id="ws"></div>
     <div class="controls" style="margin-top:10px"><input id="ws-url" placeholder="Website, e.g. netflix.com" maxlength="300" style="flex:2;min-width:180px" aria-label="Website">
@@ -488,6 +682,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
   <section class="panel c4" data-v="only tools"><h2>AI assistant <span class="sub">your own account, never shared</span></h2><div id="sb-ai"></div></section>
   <section class="panel c4" data-v="only tools"><h2>Speed test</h2><div id="sb-spd"></div></section>
   <section class="panel c6" data-v="only tools"><h2>Weekly report <span class="sub">phone alert only · never emailed</span></h2><div id="sb-wk"></div></section>
+  <section class="panel c6" data-v="only tools"><h2>Alexa announcements <span class="sub">alerts spoken on your Echo speakers</span></h2><div id="ann"></div></section>
   <section class="panel c6" data-v="only tools"><h2>Data usage</h2><div id="sb-du"></div></section>
   <section class="panel c6" data-v="only tools"><h2>Website checker</h2><div id="sb-ws"></div></section>
   <section class="panel c6 vo-ok" data-v="only tools"><h2>Wi-Fi neighbors <span class="sub">this browser only</span></h2><div id="sb-wf"></div></section>
@@ -497,7 +692,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
       <div class="rs"><b>Dashboard</b><span class="sm">Restarts the Network Command Center only. Nobody's internet is affected.</span><button data-restart="dashboard">⟳ Restart dashboard</button></div>
       <div class="rs"><b>Pi-hole</b><span class="sm">Restarts Pi-hole's DNS + DHCP. About a 5-second pause in lookups for the whole house.</span><button data-restart="pihole">⟳ Restart Pi-hole</button></div>
       <div class="rs"><b>This laptop</b><span class="sm">Full reboot, about 1-2 minutes. The Wi-Fi stays up. Devices with a backup DNS (see Whole-home setup) keep working without ad blocking; without one, they can't load new sites until it's back.</span><button class="danger" data-restart="laptop">⏻ Reboot laptop</button></div>
-      <div class="rs" id="rs-gw"><b>House Wi-Fi (router)</b><span class="sm">Not automated: the dashboard never signs in to your router. Do it by hand. Wi-Fi and internet go down for everyone for about 3-5 minutes:</span>
+      <div class="rs" id="rs-gw"><b>House Wi-Fi (router)</b><span class="sm">Do it by hand (the dashboard can restart AT&amp;T gateways itself once their access code is saved). Wi-Fi and internet go down for everyone for about 3-5 minutes:</span>
         <ul class="sm" style="margin:0;padding-left:18px"><li><b>Your router's app</b> (most internet providers have one) → your router → Restart</li>
         <li><b>Router settings page</b>: open the router's address in a browser (often <code>http://192.168.1.1</code> or <code>http://192.168.0.1</code>; it's printed on the router) → look for Restart or Reboot</li>
         <li>Or unplug the router's power for 10 seconds and plug it back in</li></ul></div>
@@ -506,6 +701,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
   </section>
 
   <!-- devices -->
+  <section class="panel c12" data-v="only devices"><h2>Downtime groups <span class="sub">no internet for a group of devices on a schedule, or right now</span></h2><div id="bg"></div></section>
   <section class="panel c12" data-v="devices"><h2>Device inventory <span class="sub" id="dev-sub"></span></h2>
     <div class="controls"><input id="dev-q" placeholder="Filter name / IP / MAC / vendor" aria-label="Filter devices" style="flex:1;min-width:180px">
       <select id="dev-f" aria-label="Show"><option value="active">Active now</option><option value="recent">Seen in 7 days</option><option value="all">All known</option></select>
@@ -523,6 +719,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
     <div class="tbl-wrap"><table><thead><tr><th>Device</th><th>Blocked</th><th>of all lookups</th></tr></thead><tbody id="bbd-tb"></tbody></table></div>
     <p class="note">Which devices try ads and trackers the most. Smart TVs and Windows PCs usually top the list. A high number is normal and doesn't mean the device is infected.</p>
   </section>
+  <section class="panel c6" data-v="only pihole"><h2>Friend ad blocker <span class="sub">friends who use your Pi-hole from anywhere</span></h2><div id="fr"></div></section>
   <section class="panel c6" data-v="security"><h2>Security watch</h2><div id="sec"></div></section>
 
   <!-- assistant + tools -->
@@ -575,7 +772,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
   <section class="panel c12" data-v="security"><h2>Event log <span class="sub">outages · recoveries · alerts</span></h2><div id="events" style="max-height:300px;overflow:auto"></div></section>
   <section class="panel c12" data-v="only security"><h2>Web access <span class="sub">any browser, no Tailscale · family accounts</span></h2><div id="wa"></div></section>
   <section class="panel c12" data-v="only security"><h2>Remote access &amp; phone app <span class="sub">Tailscale</span></h2><div id="ra"></div></section>
-  <section class="panel c12" data-v="only security"><h2>Remote desktop <span class="sub">Ubuntu Remote Login</span></h2><div id="rd"></div></section>
+  <section class="panel c12" data-v="only tools"><h2>Remote desktop <span class="sub">control this laptop from any web browser</span></h2><div id="rd"></div></section>
   <section class="panel c12" data-v="only security"><h2>Phone alerts <span class="sub">ntfy</span></h2><div id="al"></div></section>
   <section class="panel c12" data-v="only security"><h2>Email sending <span class="sub">Gmail</span></h2><div id="gm"></div></section>
 </main>
@@ -775,7 +972,7 @@ async function settingsUI(){
   // a time menu with "Custom…": presets plus the saved value if it was a custom one
   const tsel=(id,list,cur,lbl,u,lo,hi,txt)=>`<select id="${id}" aria-label="${lbl}" ${custAttr(u,lo,hi)}>${withCur(list,cur).map(v=>opt(v,txt?txt(v):durTxt(v,u),cur)).join("")}${custOpt}</select>`;
   $("#set-panel .sub").textContent=SET.you_manage?"this browser + default for everyone":"this browser only";
-  $("#set").innerHTML=`<p class="sm">Style ${sel("set-style",[["scifi","Sci-fi"],["hacker","Hacker"],["clean","Clean"]],document.documentElement.dataset.style,"Style")}</p>
+  $("#set").innerHTML=`<p class="sm"><button id="intro-replay">▶ What's new in ${esc(S.version||"")}</button></p><p class="sm">Style ${sel("set-style",[["scifi","Sci-fi"],["hacker","Hacker"],["clean","Clean"],["glass","Glass"],["arcade","Retro arcade"],["cozy","Cozy lo-fi"],["mission","Night mission control"]],document.documentElement.dataset.style,"Style")}</p>
     <p class="sm">Theme ${sel("set-theme",[["dark","Dark"],["light","Light"],["auto","Match this device"]],nccThemeGet(),"Theme")}</p>
     <p class="sm">Text size ${sel("set-size",[["0.9","Smaller"],["1","Normal"],["1.15","Larger"],["1.3","Largest"]],String(PREF("size",1)),"Text size")}</p>
     <p class="sm">Accent color ${sel("set-accent",[["cyan","Cyan"],["green","Green"],["purple","Purple"],["orange","Orange"],["pink","Pink"]],document.documentElement.dataset.accent,"Accent color")}</p>
@@ -783,7 +980,7 @@ async function settingsUI(){
       <span id="look-own">${nccOwnLook()?`This browser has its own look. <button id="look-reset">Use the default look</button>`:"This browser is using the default look."}</span></p>
     ${SET.you_manage?`<div style="border-top:1px solid var(--line);margin-top:12px;padding-top:10px">
       <p class="sm"><b>Default for everyone</b></p>
-      <p class="sm">Style ${sel("def-style",[["scifi","Sci-fi"],["hacker","Hacker"],["clean","Clean"]],SET.look.style,"Default style")}
+      <p class="sm">Style ${sel("def-style",[["scifi","Sci-fi"],["hacker","Hacker"],["clean","Clean"],["glass","Glass"],["arcade","Retro arcade"],["cozy","Cozy lo-fi"],["mission","Night mission control"]],SET.look.style,"Default style")}
         Theme ${sel("def-theme",[["dark","Dark"],["light","Light"],["auto","Match their device"]],SET.look.theme,"Default theme")}
         Accent ${sel("def-accent",[["cyan","Cyan"],["green","Green"],["purple","Purple"],["orange","Orange"],["pink","Pink"]],SET.look.accent,"Default accent color")}</p>
       <p class="note">What the dashboard and Display mode look like for anyone who hasn't picked their own above. People can still change theirs any time; their choice is kept.</p>
@@ -914,9 +1111,191 @@ async function sitesUI(){
     :'<p class="sm muted">No websites yet. Add ones your family relies on: school portal, streaming, work sites.</p>';
 }
 const CH24=[1,2,3,4,5,6,7,8,9,10,11];
+// ---- Wi-Fi channel advisor (2026-12-23): scores channels by how strongly other networks overlap them, suggests the
+// quietest for each of your radios, and shows how to change it on your router. Read-only: it never changes the router.
+const ROUTER_STEPS={
+  att:{n:"AT&T gateway (BGW210 / BGW320)",s:["On a device on your home Wi-Fi, open <code>http://192.168.1.254</code>.","Go to <b>Home Network → Wi-Fi</b>. Enter the <b>Device Access Code</b> printed on the gateway's sticker when it asks.","Choose <b>Advanced Options</b>.","Under the 2.4 GHz or 5 GHz radio, change <b>Channel</b> from Automatic to the number below, then press <b>Save</b>.","AT&T Wi-Fi extenders pick their own channel; restart the extender afterwards if it keeps the old one."]},
+  xfinity:{n:"Xfinity (Comcast) gateway",s:["Open <code>http://10.0.0.1</code> and sign in (the admin password is on the gateway's sticker unless you changed it).","Go to <b>Gateway → Connection → Wi-Fi</b>, then <b>Edit</b> next to the 2.4 GHz or 5 GHz network.","Set <b>Channel Selection</b> to Manual, pick the channel below and <b>Save</b>.","The Xfinity app doesn't offer channel changes."]},
+  spectrum:{n:"Spectrum router",s:["Open the <b>My Spectrum</b> app → Services → Internet → your router → <b>Advanced Settings</b>.","If channels aren't listed there, open <code>http://192.168.1.1</code> and sign in with the details on the router's sticker.","Find <b>Wireless</b> settings, set the channel for each band and save."]},
+  fios:{n:"Verizon Fios router",s:["Open <code>http://192.168.1.1</code> (or <code>http://myfiosgateway.com</code>) and sign in with the admin password on the sticker.","Go to <b>Wi-Fi → Advanced Wi-Fi Settings</b> (turn off Self-Organizing Network if it's on, or the channel options stay hidden).","Pick the channel for each band and <b>Apply</b>."]},
+  tplink:{n:"TP-Link / Deco",s:["Classic TP-Link: open <code>http://tplinkwifi.net</code> → <b>Advanced → Wireless → Wireless Settings</b> → Channel → Save.","Deco mesh: Deco doesn't let you pick channels; it chooses them by itself."]},
+  netgear:{n:"Netgear / Orbi",s:["Open <code>http://routerlogin.net</code> (Orbi: <code>http://orbilogin.com</code>) and sign in.","Go to <b>Wireless</b> (Orbi: Advanced → Wireless Settings), pick the channel for each band, then <b>Apply</b>."]},
+  asus:{n:"ASUS",s:["Open <code>http://router.asus.com</code> and sign in.","Go to <b>Wireless → General</b>, choose the band, set <b>Control Channel</b>, then <b>Apply</b>."]},
+  mesh:{n:"eero / Google Nest Wifi",s:["These pick channels by themselves; you can't set one by hand.","If Wi-Fi is slow, restart the system from its app. That makes it choose fresh channels."]},
+  other:{n:"Another router",s:["Open your router's settings page. Its address is usually printed on the router (often <code>http://192.168.0.1</code> or <code>http://192.168.1.1</code>), or use the router maker's app.","Look under <b>Wireless</b> or <b>Wi-Fi</b> → <b>Advanced</b> for <b>Channel</b>.","Switch it from Auto to the channel below for each band, and save."]}};
+let GWW=null,GWW_TS=0;
+async function loadGWW(force){if(!(S.config||{}).gw_restart)return;if(!force&&Date.now()-GWW_TS<60000)return;GWW_TS=Date.now();GWW=await api("/api/gateway/wifi")}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-gwch]");if(!b)return;
+  const band=b.dataset.gwch,c=+b.dataset.c,lab=c?"channel "+c:"Auto";
+  if(!confirm(`Change the gateway's ${band} GHz Wi-Fi to ${lab}?\n\nWi-Fi on that band drops for about a minute while devices reconnect by themselves.`))return;
+  b.disabled=true;b.textContent="Changing… (up to a minute)";const r=await api("/api/gateway/wifi",{band,channel:c});
+  alert(r.error?"✖ "+r.error:"✔ "+r.msg);await loadGWW(true);setTimeout(()=>wifiUI(true),20000);wifiUI()});
+let ROUTER_PICK=null;try{ROUTER_PICK=localStorage.getItem("ncc-router")}catch(e){}
+function routerGuess(){const m=(((S||{}).gateway||{}).info||{})["Model Number"]||"";return /^BGW|^NVG|^Pace|^5268|^BGW/i.test(m)?"att":"other"}
+function chanAdvice(all){
+  const others=all.filter(n=>!n.home),w=n=>Math.max(5,n.signal)/100;
+  const score24=c=>others.filter(n=>n.band==="2.4 GHz").reduce((t,n)=>t+w(n)*Math.max(0,1-Math.abs(n.channel-c)/5),0);
+  const blk=c=>c<=48?1:c<=64?2:c<=144?3:4;  // 80 MHz-wide groups
+  const score5=c=>others.filter(n=>n.band==="5 GHz").reduce((t,n)=>t+w(n)*(n.channel===c?1:blk(n.channel)===blk(c)?.5:0),0);
+  const C5=[36,40,44,48,149,153,157,161];
+  const homes={};all.filter(n=>n.home&&(n.band==="2.4 GHz"||n.band==="5 GHz")).forEach(n=>{const k=n.band+"|"+n.channel;if(!homes[k])homes[k]={...n,bss:[]};if(n.bssid)homes[k].bss.push(n.bssid)});
+  const owner=h=>{const g=GWW&&!GWW.error?GWW:null;if(!g)return"";
+    if(g.gw_key&&h.bss.some(b=>b.split(":").slice(1,5).join(":")===g.gw_key))return"gateway";
+    if((g.ext_keys||[]).some(k=>h.bss.some(b=>b.startsWith(k))))return"extender";return""};
+  const rowsH=Object.values(homes).sort((a,b)=>a.band.localeCompare(b.band)||a.channel-b.channel);
+  if(!rowsH.length)return`<div style="margin-top:14px"><h3 style="margin:0 0 6px">Channel advisor</h3><p class="sm muted">Your own network isn't in this scan, so there's nothing to compare. Press Scan again.</p></div>`;
+  const lvl=v=>v<.3?"quiet":v<.8?"a little busy":v<1.5?"busy":"crowded";
+  // your own radios count against each other too (gateway + extender shouldn't end up on the same channel):
+  // the strongest radio is placed first, and each choice counts as a neighbor for the next one
+  const placed=[];
+  const advice=[...rowsH].sort((a,b)=>b.signal-a.signal).map(h=>{const is24=h.band==="2.4 GHz",cands=is24?[1,6,11]:C5;
+    const mates=rowsH.filter(x=>x!==h&&x.band===h.band&&!placed.some(p=>p.h===x)).map(x=>({...x,signal:x.signal*.8}))
+      .concat(placed.filter(p=>p.h.band===h.band).map(p=>({band:h.band,channel:p.c,signal:p.h.signal*.8})));
+    const sc=c=>(is24?score24:score5)(c)+mates.reduce((t,n)=>t+w(n)*(is24?Math.max(0,1-Math.abs(n.channel-c)/5):n.channel===c?1:blk(n.channel)===blk(c)?.5:0),0);
+    const cur=sc(h.channel),best=cands.map(c=>({c,v:sc(c)})).sort((a,b)=>a.v-b.v)[0];
+    const better=best.c!==h.channel&&cur-best.v>.35&&lvl(best.v)!==lvl(cur);
+    placed.push({h,c:better?best.c:h.channel});
+    const who=owner(h),bk=is24?"2.4":"5",g=GWW&&GWW[bk],btns=[];
+    if(who==="gateway"&&g){if(better)btns.push(`<button class="sm" data-gwch="${bk}" data-c="${best.c}">Apply channel ${best.c} on the gateway</button>`);
+      if(g.setting!==0)btns.push(`<button class="sm" data-gwch="${bk}" data-c="0">Set to Auto</button>`);
+      if(GWW.undo&&GWW.undo.band===bk&&GWW.undo.channel!==g.setting)btns.push(`<button class="sm" data-gwch="${bk}" data-c="${GWW.undo.channel}">Undo (back to ${GWW.undo.channel||"Auto"})</button>`)}
+    const tag=who==="gateway"?` <span class="muted">· gateway${g?` (set to ${g.setting||"Auto"})`:""}</span>`:who==="extender"?` <span class="muted">· extender</span>`:"";
+    const note=who==="extender"&&better?` <span class="muted">The extender picks its own channel; change it in the extender's own app, or restart the extender so it picks again.</span>`:"";
+    return{h,html:`<li><b>${esc(h.band)}, channel ${h.channel}</b>${tag} (${lvl(cur)}): ${better?`switch to <b>channel ${best.c}</b> (${lvl(best.v)}).`:"a good choice. Leave it."}${note} ${btns.join(" ")}</li>`}})
+    .sort((a,b)=>a.h.band.localeCompare(b.h.band)||a.h.channel-b.h.channel).map(x=>x.html).join("");
+  const pick=ROUTER_PICK||routerGuess(),R=ROUTER_STEPS[pick]||ROUTER_STEPS.other;
+  return`<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px"><h3 style="margin:0 0 6px">Channel advisor</h3>
+    <ul class="sm">${advice}</ul>
+    <p class="note">Based on how strongly other networks reach this laptop. Other rooms can hear different neighbors, so treat it as a guide. On 2.4 GHz only 1, 6 and 11 don't overlap each other. If you see two 5 GHz entries for your network, one is usually the extender.</p>
+    <p class="sm"><b>How to change it on</b> <select id="wf-router" aria-label="Your router">${Object.entries(ROUTER_STEPS).map(([k,v])=>`<option value="${k}" ${k===pick?"selected":""}>${esc(v.n)}</option>`).join("")}</select></p>
+    <ol class="sm">${R.s.map(x=>`<li>${x}</li>`).join("")}</ol>
+    <p class="note">Devices reconnect by themselves within about a minute after a channel change; you don't need to rejoin them.${GWW&&!GWW.error?" The Apply buttons change your AT&amp;T gateway directly (its own radios only), and Undo puts the last change back.":""}</p></div>`}
+document.addEventListener("change",e=>{if(e.target.id!=="wf-router")return;ROUTER_PICK=e.target.value;try{localStorage.setItem("ncc-router",ROUTER_PICK)}catch(x){}wifiUI()});
+// ---- Alexa announcements: which alerts are spoken through Home Assistant, quiet hours, test
+async function annUI(){const el=$("#ann");if(!el)return;const c=await api("/api/announce");if(!c||c.error){el.innerHTML=`<p class="note">${esc((c&&c.error)||"Couldn't load.")}</p>`;return}
+  if(!c.ready){el.innerHTML='<p class="note">Needs Home Assistant (HA_URL in config/ncc.env and its token).</p>';return}
+  el.innerHTML=`<p class="sm"><label><input type="checkbox" id="ann-on" ${c.on?"checked":""}> Speak these alerts on all Echo speakers</label></p>
+    <div class="sm" style="columns:2;margin:6px 0">${Object.entries(c.labels).map(([k,v])=>`<label style="display:block"><input type="checkbox" data-ann-k="${k}" ${c.kinds.includes(k)?"checked":""}> ${esc(v)}</label>`).join("")}</div>
+    <p class="sm"><label><input type="checkbox" id="ann-q" ${c.quiet_on?"checked":""}> Quiet hours</label> from <input id="ann-qf" type="time" value="${esc(c.quiet_from)}"> to <input id="ann-qt" type="time" value="${esc(c.quiet_to)}">
+      · <label><input type="checkbox" id="ann-chime" ${c.chime?"checked":""}> chime first</label></p>
+    <p><button id="ann-test">🔊 Test announcement</button> <span id="ann-msg" class="sm"></span></p>
+    <p class="note">Spoken only when the phone alert goes out (at most once every 15 minutes per alert). Alexa needs the internet, so "internet down" can't be spoken, but "internet back" can.</p>`}
+document.addEventListener("change",async e=>{const t=e.target;if(!t.closest||!t.closest("#ann"))return;
+  const body={on:$("#ann-on").checked,quiet_on:$("#ann-q").checked,quiet_from:$("#ann-qf").value,quiet_to:$("#ann-qt").value,chime:$("#ann-chime").checked,
+    kinds:[...document.querySelectorAll("[data-ann-k]")].filter(x=>x.checked).map(x=>x.dataset.annK)};
+  const r=await api("/api/announce",body);$("#ann-msg").textContent=r.error?"✖ "+r.error:"✔ Saved"});
+document.addEventListener("click",async e=>{if(e.target.id!=="ann-test")return;$("#ann-msg").textContent="Sending…";
+  const r=await api("/api/announce/test",{});$("#ann-msg").textContent=r.error?"✖ "+r.error:"✔ Sent. You should hear it in a few seconds."});
+// ---- Friend ad blocker: list, today's use, on/off, add, remove. Passwords are never shown here.
+async function friendsUI(){const el=$("#fr");if(!el)return;const r=await api("/api/friends");
+  if(r.error){el.innerHTML=`<p class="note">${esc(r.error)}</p>`;return}
+  if(!r.installed){el.closest("section").classList.add("nofeat");return}
+  el.innerHTML=`<div class="tbl-wrap"><table><thead><tr><th>Friend</th><th>Lookups today</th><th>Blocked</th><th>Ad blocking</th><th></th></tr></thead><tbody>
+    ${r.friends.map(f=>`<tr><td>${esc(f.name)}<div class="sm muted">added ${esc(f.added||"")}</div></td><td>${f.queries.toLocaleString()}</td>
+      <td>${f.blocked.toLocaleString()}${f.queries?` <span class="muted sm">(${Math.round(100*f.blocked/f.queries)}%)</span>`:""}</td>
+      <td>${f.on?chip("good","on"):chip("off","off")} <button class="sm" data-fr="${f.on?"off":"on"}" data-n="${esc(f.name)}">${f.on?"Turn off":"Turn on"}</button></td>
+      <td><button class="sm" data-fr="remove" data-n="${esc(f.name)}">Remove</button></td></tr>`).join("")||'<tr><td colspan="5" class="muted">No friends yet.</td></tr>'}
+    </tbody></table></div>
+    <p class="sm" style="margin-top:8px"><input id="fr-name" placeholder="new-friend-name" maxlength="24" style="width:180px"> <button data-fr="add">＋ Add friend</button> <span id="fr-msg" class="sm"></span></p>
+    <p class="note">A new friend's link and password are saved on the laptop in <code>${esc(r.pw_dir)}/&lt;name&gt;.txt</code> (never shown here). Send them that file's contents. "Turn off" keeps their internet working, just without blocking. "Remove" cuts them off for good. Their password stops working.</p>`}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-fr]");if(!b||!b.closest("#fr"))return;
+  const action=b.dataset.fr,name=action==="add"?$("#fr-name").value.trim().toLowerCase():b.dataset.n;
+  if(action==="remove"&&!confirm(`Remove ${name}? Their ad blocker stops working and their password is deleted.`))return;
+  b.disabled=true;const r=await api("/api/friends",{action,name});await friendsUI();$("#fr-msg").textContent=r.error?"✖ "+r.error:"✔ "+r.msg});
+// ---- Gateway extras: its own speed test, and connections per device
+async function gwSpeedUI(){const el=$("#gws");if(!el||!(S.config||{}).gw_restart)return;
+  const r=await api("/api/gateway/speed");if(r.error){el.innerHTML=`<p class="note">Gateway speed test: ${esc(r.error)}</p>`;return}
+  const h=r.history||[],d=h.find(x=>x.dir==="down"),u=h.find(x=>x.dir==="up");
+  const v=x=>!x?"—":x.ok?`<b>${Math.round(x.mbps)}</b> Mbps`:chip("bad","failed");
+  el.innerHTML=`<div class="sp-top"><div class="sm"><b>At the gateway:</b> ${v(d)} down · ${v(u)} up ${d?`<span class="muted">(${ago(d.ts)})</span>`:""}</div>
+    <button id="gws-run" ${r.running?"disabled":""}>${r.running?"Testing…":"⚡ Test at the gateway"}</button></div>
+    <p class="note">The AT&amp;T gateway's own test (about 20 s). It measures the line AT&amp;T delivers to the house, with no Wi-Fi or laptop in the way. If this is fast but your devices are slow, the problem is inside the house. <span id="gws-msg"></span></p>`}
+document.addEventListener("click",async e=>{if(e.target.id!=="gws-run")return;e.target.disabled=true;e.target.textContent="Testing… (about 30 s)";
+  const r=await api("/api/gateway/speed",{});await gwSpeedUI();const m=$("#gws-msg");if(m)m.textContent=r.error?"✖ "+r.error:"✔ "+r.msg});
+async function gwConnUI(force){const el=$("#gwc");if(!el)return;if(!(S.config||{}).gw_restart){el.innerHTML='<p class="note">Needs the gateway sign-in (ROUTER=att and the access code).</p>';return}
+  if(!force&&el.dataset.ts&&Date.now()-el.dataset.ts<60000)return;el.dataset.ts=Date.now();
+  $("#gwc-sub").textContent="asking the gateway…";const r=await api("/api/gateway/connections");
+  if(r.error){el.innerHTML=`<p class="note">${esc(r.error)}</p>`;$("#gwc-sub").textContent="from the gateway";return}
+  const mx=Math.max(1,...r.devices.map(d=>d.conns));
+  el.innerHTML=`<div class="tbl-wrap" style="max-height:300px;overflow:auto"><table><thead><tr><th>Device</th><th>Open connections</th><th>Mostly</th></tr></thead><tbody>
+    ${r.devices.map(d=>`<tr><td>${esc(d.name)}${d.name!==d.ip?` <span class="muted sm">${esc(d.ip)}</span>`:""}</td>
+      <td><div style="display:flex;align-items:center;gap:6px"><div style="height:8px;width:${Math.max(4,d.conns/mx*120)}px;background:var(--cyan);border-radius:4px"></div>${d.conns}</div></td>
+      <td class="sm">${d.ports.map(([p,n])=>`${esc(p)} ${n}`).join(" · ")}</td></tr>`).join("")||'<tr><td colspan="3" class="muted">Nothing is talking to the internet right now.</td></tr>'}</tbody></table></div>
+    <p class="sm"><button id="gwc-ref">⟳ Refresh</button> <span class="muted">${r.total} connections to the internet${r.in_use?` · gateway table ${r.in_use} of 8192 in use`:""}</span></p>
+    <p class="note">Open connections from each device right now, from the gateway's connection table. More connections usually means busier, but it isn't the same as how much data it uses (the gateway doesn't report that per device). Streaming TVs often use few connections but lots of data.</p>`;
+  $("#gwc-sub").textContent="checked "+new Date().toLocaleTimeString([], {hour:"numeric",minute:"2-digit"})}
+document.addEventListener("click",e=>{if(e.target.id==="gwc-ref")gwConnUI(true)});
+// ---- Look extras: mission clock, arcade hi-score, and the lo-fi radio (made in the browser with Web Audio; nothing streamed)
+setInterval(()=>{const st=document.documentElement.dataset.style;
+  if(st==="mission"){const n=new Date(),p=x=>String(x).padStart(2,"0"),up=Math.floor((Date.now()-T0)/1000);
+    $("#met").textContent=`MET T+${p(Math.floor(up/3600))}:${p(Math.floor(up/60)%60)}:${p(up%60)} · UTC ${p(n.getUTCHours())}:${p(n.getUTCMinutes())}`}
+  if(st==="arcade"&&S&&S.pihole){const b=(S.pihole.stats||{}).blocked??S.pihole.blocked;$("#arc").textContent=`HI-SCORE ${String(b??0).padStart(6,"0")} · ${(DEV||[]).filter(d=>d.active).length} PLAYERS`}
+  if(st!=="cozy"&&LOFI.on)lofiStop()},1000);
+const T0=Date.now();
+const LOFI={on:false};
+function lofiStart(){const C=new (window.AudioContext||window.webkitAudioContext)(),M=C.createGain(),L=C.createBiquadFilter();
+  L.type="lowpass";L.frequency.value=1800;M.gain.value=+$("#lofi-vol").value/100*.5;L.connect(M);M.connect(C.destination);
+  const noise=(sec,fn)=>{const b=C.createBuffer(1,C.sampleRate*sec,C.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=fn(i);return b};
+  const loop=(buf,filt,f,g)=>{const s=C.createBufferSource();s.buffer=buf;s.loop=true;const F=C.createBiquadFilter();F.type=filt;F.frequency.value=f;const G=C.createGain();G.gain.value=g;s.connect(F);F.connect(G);G.connect(M);s.start();return s};
+  const rain=loop(noise(3,()=>Math.random()*2-1),"bandpass",1400,.09);
+  const crackle=loop(noise(4,()=>Math.random()<.0007?(Math.random()*2-1):(Math.random()*2-1)*.01),"highpass",1500,.5);
+  const wow=C.createOscillator(),wg=C.createGain();wow.frequency.value=.4;wg.gain.value=6;wow.connect(wg);wow.start();  // tape wobble, in cents
+  const chords=[[53,57,60,64],[52,55,59,62],[50,53,57,60],[48,52,55,59]];  // Fmaj7 Em7 Dm7 Cmaj7
+  const beat=60/72;let next=C.currentTime+.1,step=0;const hit=noise(.3,i=>(Math.random()*2-1)*Math.exp(-i/(C.sampleRate*.04)));
+  const note=(m,t,d,v)=>{const f=440*Math.pow(2,(m-69)/12);[["triangle",0],["sine",7]].forEach(([ty,dt])=>{const o=C.createOscillator(),g=C.createGain();
+    o.type=ty;o.frequency.value=f;o.detune.value=dt;wg.connect(o.detune);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.04);g.gain.exponentialRampToValueAtTime(.0008,t+d);
+    o.connect(g);g.connect(L);o.start(t);o.stop(t+d+.05)})};
+  const drum=(t,kind)=>{if(kind==="k"){const o=C.createOscillator(),g=C.createGain();o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(42,t+.18);
+      g.gain.setValueAtTime(.55,t);g.gain.exponentialRampToValueAtTime(.001,t+.3);o.connect(g);g.connect(M);o.start(t);o.stop(t+.32);return}
+    const s=C.createBufferSource(),F=C.createBiquadFilter(),g=C.createGain();s.buffer=hit;F.type=kind==="s"?"bandpass":"highpass";F.frequency.value=kind==="s"?1800:7000;
+    g.gain.value=kind==="s"?.35:.07;s.connect(F);F.connect(g);g.connect(M);s.start(t)};
+  LOFI.timer=setInterval(()=>{while(next<C.currentTime+.35){const b=step%16,ch=chords[Math.floor(step/16)%4],swing=(step%2)?beat*.5*.16:0,t=next+swing;
+      if(b===0)ch.forEach((m,i)=>note(m,t+i*.03,beat*3.6,.07));
+      if(b===10)note(ch[3]+12,t,beat*1.2,.035);
+      if(b===0||b===6||b===10&&Math.random()<.5)drum(t,"k");if(b===4||b===12)drum(t,"s");if(step%2===0)drum(t,"h");
+      next+=beat/2;step++}},90);
+  Object.assign(LOFI,{on:true,C,M});$("#lofi").classList.add("on");$("#lofi-btn").textContent="❚❚ lo-fi radio"}
+function lofiStop(){if(!LOFI.on)return;clearInterval(LOFI.timer);LOFI.C.close();LOFI.on=false;$("#lofi").classList.remove("on");$("#lofi-btn").textContent="▶ lo-fi radio"}
+document.addEventListener("click",e=>{if(e.target.id==="lofi-btn")LOFI.on?lofiStop():lofiStart()});
+document.addEventListener("input",e=>{if(e.target.id==="lofi-vol"&&LOFI.on)LOFI.M.gain.value=+e.target.value/100*.5});
+// ---- "What's new in 2.0" intro
+const INTRO=[
+  {d:5200,h:`<div class="ring"></div><div class="ring"></div><div class="ring"></div><div class="logo"><span>N</span><span>C</span><span>C</span></div><div class="v2">VERSION 2.0</div><p style="margin-top:18px">Network Command Center just got a big upgrade. Here's what's new.</p>`},
+  {d:4200,i:"🎨",t:"Four new looks",p:"Glass, Retro arcade, Cozy lo-fi with its own radio, and Night mission control. Watch…",looks:1},
+  {d:3800,i:"🔔",t:"Important device alerts",p:"Mark a device with a bell. If it's off the network too long, your phone hears about it, and again when it's back.",c:["Doorbell","Garage door","Cameras"]},
+  {d:3800,i:"🌙",t:"Downtime & bedtime",p:"Make groups of devices that lose internet on a schedule, or pause them right now for 30 minutes.",c:["School nights","⏸ 30 min","⏸ 1 h"]},
+  {d:4200,i:"📡",t:"Router superpowers",p:"With an AT&T gateway and its access code saved, the dashboard talks to the router itself.",c:["⚡ Gateway speed test","👀 Who's using the internet","📶 Apply Wi-Fi channel","⟳ Restart 2.4 / 5 GHz"]},
+  {d:3600,i:"📶",t:"Wi-Fi channel advisor",p:"Finds the quietest channel for each radio, tells router from extender, and changes it with one tap."},
+  {d:3600,i:"📋",t:"Report for your internet provider",p:"A ready-to-paste outage and speed report for support chats (plus line health from AT&T gateways)."},
+  {d:3600,i:"🔊",t:"Alexa announcements",p:"Important alerts spoken on every Echo, with quiet hours."},
+  {d:3600,i:"🛡️",t:"Friend ad blocker controls",p:"Add, pause or remove friends who use your Pi-hole, and see their use."},
+  {d:9e9,i:"🚀",t:"You're all set",p:"Everything's in place. Replay this any time by clicking the version number at the top.",end:1}];
+let IN=null;
+function introPlay(){introStop(true);const el=document.createElement("div");el.id="intro";el.setAttribute("role","dialog");el.setAttribute("aria-label","What's new in version 2.0");
+  el.innerHTML=`<div class="bars">${INTRO.map(()=>"<i><b></b></i>").join("")}</div><button class="skip">Skip ✕</button><div class="scene"></div>
+    <div class="ctl"><button class="prev">‹ Back</button><button class="next">Next ›</button></div>`;
+  document.body.appendChild(el);IN={el,k:-1,style:document.documentElement.dataset.style};
+  el.querySelector(".skip").onclick=()=>introStop();el.querySelector(".prev").onclick=()=>introGo(Math.max(0,IN.k-1));el.querySelector(".next").onclick=()=>introGo(IN.k+1);
+  introGo(0)}
+function introGo(k){if(!IN)return;if(k>=INTRO.length)return introStop();clearTimeout(IN.t);clearInterval(IN.lt);
+  const sc=INTRO[k],el=IN.el;IN.k=k;document.documentElement.dataset.style=IN.style;el.classList.remove("see");
+  el.querySelectorAll(".bars i").forEach((b,i)=>{b.className=i<k?"done":i===k&&!sc.end?"cur":i===k?"done":"";b.style.setProperty("--d",sc.d+"ms")});
+  el.querySelector(".scene").innerHTML=sc.h||`<div class="ico">${sc.i}</div><h1>${sc.t}</h1><p>${sc.p}</p>${sc.c?`<div class="chips">${sc.c.map((x,i)=>`<span style="animation-delay:${.5+i*.15}s">${x}</span>`).join("")}</div>`:""}
+    ${sc.end?`<p style="margin-top:22px"><button class="go" style="font-size:17px;padding:10px 26px">Let's go →</button> <button class="pick" style="font-size:15px">Pick a look</button></p>`:""}`;
+  el.querySelector(".next").style.visibility=sc.end?"hidden":"visible";
+  if(sc.end){el.querySelector(".go").onclick=()=>introStop();el.querySelector(".pick").onclick=()=>{introStop();location.hash="#/tools";setTimeout(()=>$("#set-panel").scrollIntoView({behavior:"smooth"}),200)}}
+  if(sc.looks){const L=["glass","arcade","cozy","mission"];let i=0;setTimeout(()=>{if(IN&&IN.k===k){el.classList.add("see");
+    const step=()=>{document.documentElement.dataset.style=L[i++%4]};step();IN.lt=setInterval(step,900)}},1200)}
+  IN.t=setTimeout(()=>introGo(k+1),sc.d)}
+function introStop(silent){if(!IN)return;clearTimeout(IN.t);clearInterval(IN.lt);document.documentElement.dataset.style=IN.style;IN.el.remove();IN=null;
+  if(!silent)try{localStorage.setItem("ncc-seen-version",S.version)}catch(e){}}
+document.addEventListener("keydown",e=>{if(!IN)return;if(e.key==="Escape")introStop();if(e.key==="ArrowRight")introGo(IN.k+1);if(e.key==="ArrowLeft")introGo(Math.max(0,IN.k-1))});
+document.addEventListener("click",e=>{if(e.target.id==="ver"||e.target.id==="intro-replay")introPlay()});
+function introMaybe(){let seen=null;try{seen=localStorage.getItem("ncc-seen-version")}catch(e){return}
+  if(S&&S.version&&String(S.version).startsWith("2")&&seen!==S.version&&!IN&&!document.hidden){try{localStorage.setItem("ncc-seen-version",S.version)}catch(e){}introPlay()}}
 async function wifiUI(rescan){
   $("#wf-sub").textContent=rescan?"scanning…":"what this laptop can hear";
-  const r=await api("/api/wifi"+(rescan?"?rescan=1":""));const pf=PREF("wifi",{band:"all",min:0,hidden:true});
+  const [r]=await Promise.all([api("/api/wifi"+(rescan?"?rescan=1":"")),loadGWW()]);const pf=PREF("wifi",{band:"all",min:0,hidden:true});
   if(r.note&&!(r.networks||[]).length){$("#wf").innerHTML=`<p class="note">${esc(r.note)}</p><p><button id="wf-scan">Scan again</button></p>`;$("#wf-sub").textContent="what this laptop can hear";return}
   const all=r.networks||[];const ns=all.filter(n=>n.home||((pf.band==="all"||n.band===pf.band)&&n.signal>=pf.min&&(pf.hidden||n.ssid!=="(hidden network)")));
   const hiddenN=all.length-ns.length;
@@ -945,6 +1324,7 @@ async function wifiUI(rescan){
     ${hiddenN?`<p class="sm muted">${hiddenN} radio${hiddenN===1?"":"s"} hidden by your filters (Tools &amp; settings → Wi-Fi neighbors).</p>`:""}
     <p class="note">🏠 = your networks. ×2 means more than one radio with that name (like the gateway and an extender). Read-only: nothing is changed.</p>
   </div></div>`;
+  $("#wf").insertAdjacentHTML("beforeend",chanAdvice(all));
   $("#wf-sub").textContent="what this laptop can hear";
 }
 document.addEventListener("click",async e=>{
@@ -1010,7 +1390,7 @@ async function remoteUI(){
       <p class="sm muted">Only devices signed in to your Tailscale account can reach it. Nothing is opened on your router.</p></div></div>`;
   $("#ra").innerHTML=h;
 }
-// ---- Remote desktop card: Ubuntu Remote Login, reachable from the home Wi-Fi and Tailscale devices only.
+// ---- Remote desktop card (Tools tab): remote desktop in the web browser, plus Desktop Sharing for RDP apps.
 // (A public switch through Funnel was removed 2026-10-26: Funnel routes by TLS name, and RDP clients don't send one.)
 function rdUI(r){
   const d=r.rdp||{},host=(r.url||"").replace(/^https:\/\//,""),short=host.split(".")[0];
@@ -1181,7 +1561,9 @@ const WHY=[
   {m:/^internet-recovered$/,lvl:"good",t:"Internet restored",what:"The internet is back, with how long it was out. The Outage report on the Internet tab keeps the history.",fix:["Nothing to do."]},
   {m:/^gateway$/,lvl:"crit",t:"Router not responding",what:"The gateway stopped answering pings.",fix:["Same as \"Gateway unreachable\" above."]},
   {m:/^dns$/,lvl:"warn",t:"DNS lookups are failing",what:"Same as \"DNS failing\" above.",fix:["Usually clears in a minute."]},
-  {m:/^ha-down$/,lvl:"warn",t:"Home Assistant down",what:"Home Assistant stopped answering for a few minutes in a row. The alert says whether its box is still on the network (the app crashed or is restarting) or not reachable at all (off, unplugged or off the Wi-Fi).",fix:["Wait a few minutes: it often comes back by itself after an update or restart.","If the box isn't reachable: check it has power, then that it's connected to the network.","If the box is reachable but the app isn't: restart Home Assistant on the box."]},
+  {m:/^device-offline$/,lvl:"warn",t:"Important device offline",what:"A device you marked with 🔔 has been off the network longer than its limit.",fix:["Check that it has power and that it's in Wi-Fi range.","Restarting the device often brings it back.","Change or turn off the alert: Devices → ✎ next to it."]},
+  {m:/^device-back$/,lvl:"good",t:"Device back online",what:"A device you marked with 🔔 is back on the network.",fix:["Nothing to do."]},
+  {m:/^ha-down$/,lvl:"warn",t:"Home Assistant down",what:"Home Assistant stopped answering for a few minutes in a row. The alert says whether its box is still on the network (the app crashed or is restarting) or not reachable at all (off, unplugged or off the Wi-Fi).",fix:["Wait a few minutes: it often comes back by itself after an update or restart.","If the box isn't reachable: check it has power, then that it's connected to the Wi-Fi.","If the box is reachable but the app isn't: restart Home Assistant on the box."]},
   {m:/^ha-up$/,lvl:"good",t:"Home Assistant back",what:"Home Assistant is answering again after being down, or after a short restart or drop. A quick restart (for example after an update) gets this alert too, at most once every 15 minutes.",fix:["Nothing to do."]},
   {m:/^ha-token$/,lvl:"info",t:"Home Assistant token",what:"Home Assistant is running, but it no longer accepts the saved access token. The up/down check still works.",fix:["Make a new long-lived token in Home Assistant (your profile → Security) and save it in ~/.config/ncc/ha-token."]},
   {m:/^pihole-(off|on)$/,lvl:"warn",t:"Pi-hole turned off / back on",what:"Pi-hole stopped, or started again. While it's off, devices with a backup DNS keep using the internet without ad blocking; devices without one can't load websites until it's back.",fix:["If it doesn't come back in a minute or two, press Restart Pi-hole."]},
@@ -1334,7 +1716,7 @@ function devices(){
   $("#dev-tb").innerHTML=rows.map(d=>{
     const st=(BLK[d.mac]?`<span title="${BLK[d.mac].strong?"Lookups blocked + no address":"Lookups blocked"}">${chip("crit","Blocked")}</span> `:"")+(!d.active?chip("off","Offline"):d.ping_ok===0?chip("warn","No ping"):chip("good","Online"));
     const isNew=!d.baseline&&now-d.first_seen<86400;
-    const nm=`<span class="dn ${d.label?"lab":""}">${esc(dname(d)||"—")}</span><button class="ed" data-ed="${esc(d.mac)}" title="Rename" aria-label="Rename ${esc(dname(d)||d.mac)}">✎</button>`+
+    const nm=`<span class="dn ${d.label?"lab":""}">${esc(dname(d)||"—")}</span>${d.watch?` <span title="Offline alert after ${d.watch} min">🔔</span>`:""}${BED[d.mac]&&BED[d.mac].on?` <span title="Bedtime ${BED[d.mac].from}–${BED[d.mac].to}${BEDON.includes(d.mac)?" (offline now)":""}">🌙</span>`:""}<button class="ed" data-ed="${esc(d.mac)}" title="Rename" aria-label="Rename ${esc(dname(d)||d.mac)}">✎</button>`+
       (d.ip&&S&&S.pihole&&S.pihole.configured?`<button class="qdev" data-qdev="${esc(d.ip)}" title="Watch this device's lookups live">lookups</button>`:"")+
       (d.label&&d.name&&d.label!==d.name?`<div class="sm">${esc(d.name)}</div>`:"")+
       (d.label_hint?`<div class="hint">Same device as “${esc(d.label_hint.label)}”, with a new private address?<button data-adopt="${esc(d.mac)}">Yes, name it</button></div>`:"");
@@ -1368,6 +1750,9 @@ function editorHTML(d){
       <label>Company<input class="ed-maker" list="makers" maxlength="40" autocomplete="off" value="${esc(d.maker||"")}" placeholder="${esc(isPriv(d.mac)?"pick or type, e.g. Apple":(d.vendor_auto||d.vendor||"pick or type"))}"></label>
       <label>Type<input class="ed-type" list="dtypes" maxlength="24" value="${esc(d.dtype||"")}" placeholder="${esc(d.kind_user?"":d.kind?d.kind+" (guess)":"pick or type")}"></label>
       <button data-save>Save</button><button data-cancel>Cancel</button><span style="flex:1"></span><button class="danger" data-forget title="Remove this device from the inventory">🗑 Delete</button><span class="blkbtns">${blockBtn(d)}</span></div>
+    <div class="ed-bed sm" style="margin:8px 0">${bedRow(d)}</div>
+    <div class="ed-watch sm" style="margin:8px 0"><label><input type="checkbox" class="ed-w" ${d.watch?"checked":""}> 🔔 Alert me if this device is off the network for more than</label>
+      <select class="ed-wm" aria-label="Minutes">${[2,5,10,15,30,60].map(m=>`<option value="${m}" ${(d.watch||5)===m?"selected":""}>${m<60?m+" min":"1 hour"}</option>`).join("")}</select></div>
     <div class="ed-msg sm">${esc(d.mac)} · leave a box empty to go back to the automatic one · Company: type 2+ letters to search the full maker list</div></div>`;
 }
 // how a device is connected, in plain words (also used by the network map)
@@ -1424,6 +1809,73 @@ async function forgetDevice(mac,msgEl){
   if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}
   await reloadDevices();
 }
+// ---- Internet bedtime per device (blocked through Pi-hole during the window)
+let BED={},BEDON=[],BGROUPS=[],BGNOW=0,BGEDIT=null;const DAYN=["Mon","Tue","Wed","Thu","Fri","Sat","Sun"];
+// panels for features that aren't set up get .nofeat (setView resets el.hidden on every tab change)
+function viewExtras(){const gw=!!(S.config||{}).gw_restart;
+  ["#gwc"].forEach(x=>{const e=$(x);if(e)e.closest("section").classList.toggle("nofeat",!gw)});
+  if(VIEW==="devices")loadBed();if(VIEW==="pihole")friendsUI();if(VIEW==="internet"&&gw){if(!$("#gws").innerHTML)gwSpeedUI();gwConnUI()}}
+async function loadBed(){const r=await api("/api/bedtimes");if(r&&r.bedtimes){BED=r.bedtimes;BEDON=r.active||[];BGROUPS=r.groups||[];BGNOW=r.now;if(BGEDIT===null)groupsUI()}}
+function groupsUI(){const el=$("#bg");if(!el)return;const nm=m=>{const d=DEV.find(x=>x.mac===m);return d?dname(d)||m:m};
+  const fmt=t=>new Date(t*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});
+  const inWin=g=>{if(!g.on)return false;const n=new Date(),hm=String(n.getHours()).padStart(2,"0")+":"+String(n.getMinutes()).padStart(2,"0"),wd=(n.getDay()+6)%7;
+    if(g.from<g.to)return g.from<=hm&&hm<g.to&&g.days.includes(wd);if(hm>=g.from)return g.days.includes(wd);if(hm<g.to)return g.days.includes((wd+6)%7);return false};
+  if(BGEDIT!==null){const g=BGROUPS.find(x=>x.id===BGEDIT)||{id:"",name:"",macs:[],on:true,from:"21:30",to:"07:00",days:[6,0,1,2,3]};
+    const self=new Set(DEV.filter(d=>d.kind==="this computer").map(d=>d.ip));
+    const list=[...DEV].filter(d=>d.label&&!["this computer","gateway","network gear"].includes(d.kind)&&!self.has(d.ip)).sort((a,b)=>dname(a).localeCompare(dname(b)));
+    el.innerHTML=`<div class="sm"><p><input id="bg-name" placeholder="Group name, e.g. Kids' devices" maxlength="30" value="${esc(g.name)}" style="width:260px"></p>
+      <p><b>Devices</b> <span class="muted">(${list.length} named devices)</span></p>
+      <div style="columns:3 200px;margin-bottom:8px">${list.map(d=>`<label style="display:block"><input type="checkbox" class="bg-m" value="${d.mac}" ${g.macs.includes(d.mac)?"checked":""}> ${esc(dname(d))}</label>`).join("")}</div>
+      <p><label><input type="checkbox" id="bg-on" ${g.on?"checked":""}> On a schedule:</label> no internet from <input type="time" id="bg-f" value="${g.from}"> to <input type="time" id="bg-t" value="${g.to}"></p>
+      <p>Nights: ${DAYN.map((n,i)=>`<label style="margin-right:6px"><input type="checkbox" class="bg-d" value="${i}" ${g.days.includes(i)?"checked":""}>${n}</label>`).join("")}
+        <button class="sm" data-bgdays="6,0,1,2,3">School nights</button> <button class="sm" data-bgdays="0,1,2,3,4,5,6">Every night</button></p>
+      <p><button id="bg-save">Save group</button> <button id="bg-cancel">Cancel</button> ${g.id?`<button id="bg-del" class="danger">Delete group</button>`:""} <span id="bg-msg"></span></p>
+      <p class="note">A night counts from the evening: "Sun" means Sunday night into Monday morning. Blocks through Pi-hole, like the Block button.</p></div>`;return}
+  el.innerHTML=(BGROUPS.length?`<div class="tbl-wrap"><table><thead><tr><th>Group</th><th>Devices</th><th>Schedule</th><th>Now</th><th></th></tr></thead><tbody>${BGROUPS.map(g=>{
+    const paused=(g.pause_until||0)>Date.now()/1000,sched=inWin(g),off=paused||sched;
+    return`<tr><td><b>${esc(g.name)}</b></td><td class="sm">${g.macs.map(m=>esc(nm(m))).join(", ")}</td>
+      <td class="sm">${g.on?`${g.from}–${g.to}<div class="muted">${g.days.length===7?"every night":g.days.map(i=>DAYN[i]).join(" ")}</div>`:'<span class="muted">no schedule</span>'}</td>
+      <td>${off?chip("warn",paused?"paused until "+fmt(g.pause_until):"downtime"):chip("good","online")}</td>
+      <td style="white-space:nowrap">${paused?`<button class="sm" data-bgp="${g.id}" data-m="0">▶ Resume</button>`:`<button class="sm" data-bgp="${g.id}" data-m="30">⏸ 30 min</button> <button class="sm" data-bgp="${g.id}" data-m="60">1 h</button> <button class="sm" data-bgp="${g.id}" data-m="120">2 h</button>`}
+        <button class="sm" data-bge="${g.id}">✎ Edit</button></td></tr>`}).join("")}</tbody></table></div>`:'<p class="sm muted">No groups yet. Make one for the kids\' devices, the TVs, or anything that should go quiet at night.</p>')+
+    `<p><button id="bg-new">＋ New group</button> <span id="bg-msg" class="sm"></span></p>
+    <p class="note">"Pause" cuts the group's internet right now and gives it back by itself when time's up. ${BGROUPS.some(g=>inWin(g))?"A group in its scheduled downtime stays off until its end time; Resume only ends a pause.":""}</p>`}
+document.addEventListener("click",async e=>{const t=e.target;if(!t.closest||!t.closest("#bg"))return;
+  const msg=m=>{const x=$("#bg-msg");if(x)x.textContent=m};
+  if(t.id==="bg-new"){BGEDIT="";groupsUI();return}
+  if(t.dataset.bge!==undefined){BGEDIT=t.dataset.bge;groupsUI();return}
+  if(t.id==="bg-cancel"){BGEDIT=null;groupsUI();return}
+  if(t.dataset.bgdays){const d=t.dataset.bgdays.split(",");document.querySelectorAll(".bg-d").forEach(x=>x.checked=d.includes(x.value));return}
+  if(t.id==="bg-del"){if(!confirm("Delete this group? Its devices get their internet back."))return;const r=await api("/api/bedgroups",{id:BGEDIT,delete:true});
+    if(r.error)return msg("✖ "+r.error);BGEDIT=null;await loadBed();groupsUI();msg("✔ "+r.msg);return}
+  if(t.id==="bg-save"){const body={id:BGEDIT,name:$("#bg-name").value,macs:[...document.querySelectorAll(".bg-m")].filter(x=>x.checked).map(x=>x.value),
+      on:$("#bg-on").checked,from:$("#bg-f").value,to:$("#bg-t").value,days:[...document.querySelectorAll(".bg-d")].filter(x=>x.checked).map(x=>+x.value)};
+    t.disabled=true;const r=await api("/api/bedgroups",body);t.disabled=false;if(r.error)return msg("✖ "+r.error);
+    BGEDIT=null;await loadBed();groupsUI();msg("✔ "+r.msg);return}
+  if(t.dataset.bgp!==undefined){t.disabled=true;const r=await api("/api/bedgroups",{id:t.dataset.bgp,pause_min:+t.dataset.m});
+    await loadBed();groupsUI();msg(r.error?"✖ "+r.error:"✔ "+r.msg)}});
+function bedRow(d){const c=BED[d.mac]||{on:false,from:"22:00",to:"07:00",days:[0,1,2,3,4,5,6]};
+  return`<label><input type="checkbox" class="bd-on" ${c.on?"checked":""}> 🌙 Internet bedtime: no internet from</label> <input type="time" class="bd-f" value="${c.from}"> to <input type="time" class="bd-t" value="${c.to}">
+  <div style="margin-top:4px">Nights: ${DAYN.map((n,i)=>`<label style="margin-right:6px"><input type="checkbox" class="bd-d" value="${i}" ${c.days.includes(i)?"checked":""}>${n}</label>`).join("")}</div>
+  <div class="muted">${BEDON.includes(d.mac)?"<b>Bedtime is on right now.</b> ":""}Blocks it through Pi-hole, like the Block button. A night counts from the evening: "Sun" means Sunday night into Monday morning.</div>`}
+document.addEventListener("change",async e=>{const bx=e.target.closest&&e.target.closest(".ed-bed");if(!bx)return;
+  const ed=bx.closest(".editor"),msg=ed.querySelector(".ed-msg"),q=x=>bx.querySelector(x);
+  const body={mac:ed.dataset.mac,on:q(".bd-on").checked,from:q(".bd-f").value,to:q(".bd-t").value,days:[...bx.querySelectorAll(".bd-d")].filter(x=>x.checked).map(x=>+x.value)};
+  const r=await api("/api/bedtimes",body);if(r.error){msg.textContent="✖ "+r.error;return}
+  await loadBed();msg.textContent=body.on?`✔ Bedtime saved: no internet ${body.from}–${body.to}.`:"✔ Bedtime off."});
+document.addEventListener("change",async e=>{const ed=e.target.closest&&e.target.closest(".editor");
+  if(!ed||!(e.target.classList.contains("ed-w")||e.target.classList.contains("ed-wm")))return;
+  const on=ed.querySelector(".ed-w").checked,minutes=+ed.querySelector(".ed-wm").value,msg=ed.querySelector(".ed-msg");
+  const r=await api("/api/devices/watch",{mac:ed.dataset.mac,on,minutes});
+  if(r.error){msg.textContent="✖ "+r.error;return}
+  const d=DEV.find(x=>x.mac===ed.dataset.mac);if(d)d.watch=r.watch;
+  msg.textContent=on?`✔ You'll get a phone alert if it's off the network for more than ${minutes} min, and another when it's back.`:"✔ Offline alert off."});
+document.addEventListener("click",async e=>{const id=e.target.id;
+  if(id==="isp-rep"){const box=$("#isp-box");if(!box.hidden){box.hidden=true;return}
+    const r=await api("/api/report/isp?days=30");$("#isp-txt").value=r.text||r.error||"";box.hidden=false;$("#isp-msg").textContent="";return}
+  if(id==="isp-copy"){const t=$("#isp-txt");t.select();try{await navigator.clipboard.writeText(t.value)}catch(x){document.execCommand("copy")}$("#isp-msg").textContent="✔ Copied";return}
+  if(id==="isp-mail"){$("#isp-msg").textContent="Sending…";const r=await api("/api/report/isp/email",{days:30});
+    $("#isp-msg").textContent=r.error?"✖ "+r.error:"✔ Sent to "+r.to.join(", ")}});
 async function saveDevice(mac,label,type,msgEl,maker){
   const r=await api("/api/devices/label",maker===undefined?{mac,label,type}:{mac,label,type,maker});
   if(r.error){if(msgEl)msgEl.textContent="✖ "+r.error;else alert(r.error);return}
@@ -1442,18 +1894,25 @@ document.addEventListener("click",e=>{
       <ol><li><b>Your internet provider's app</b> (easiest, often works away from home): find this device (match the MAC above) → Pause / Block, if your router offers it.</li>
       <li><b>Router settings page</b> (at home): open the router's address (it's printed on the router) → look for MAC filtering, Access control or Parental controls → add this MAC.</li>
       <li><b>Change the Wi-Fi password</b> (kicks every device; you re-join the ones you want).</li></ol>
-      <span class="sm">This dashboard can't block devices on the gateway itself yet. Doing that automatically needs your permission for it to sign in to the gateway; see the README.</span></div>`)}
+      <span class="sm">This dashboard can't block devices on the gateway itself yet.</span></div>`)}
 });
 document.addEventListener("keydown",e=>{const ed=e.target.closest&&e.target.closest(".editor");if(!ed)return;
   if(e.key==="Enter"&&e.target.tagName==="INPUT"){e.preventDefault();ed.querySelector("[data-save]").click()}
   if(e.key==="Escape"){closeEditors();redrawDevices()}});
-const RS_Q={dashboard:"Restart the dashboard?\n\nIt comes back by itself in about 10 seconds. Nobody's internet is affected.",
+const RS_Q={wifi24:"Restart the router's 2.4 GHz Wi-Fi?\n\nDevices on 2.4 GHz (most smart-home gadgets, lights, plugs, the Ring) drop for about 30 seconds and reconnect by themselves. The extender's Wi-Fi isn't affected.",
+  wifi5:"Restart the router's 5 GHz Wi-Fi?\n\nDevices on 5 GHz (phones, TVs, laptops near the router) drop for about 30 seconds and reconnect by themselves, often onto 2.4 GHz or the extender for a moment.",dashboard:"Restart the dashboard?\n\nIt comes back by itself in about 10 seconds. Nobody's internet is affected.",
   pihole:"Restart Pi-hole?\n\nLookups pause for about 5 seconds for every device in the house.",
   laptop:"Reboot this laptop?\n\nThe dashboard and Pi-hole are off for about 1-2 minutes. The Wi-Fi stays up. Devices with a backup DNS keep working without ad blocking; without one, they can't load new websites until it's back.\n\nUnsaved work in other apps on this laptop will be lost.",
   gateway:"Restart the router?\n\nWi-Fi AND internet go down for everyone for about 3-5 minutes."};
+// router restart: a real button when the dashboard can sign in to the gateway (AT&T + saved access code)
+function gwRestartUI(){const r=$("#rs-gw");if(!r||!S||!S.config||!S.config.gw_restart||r.dataset.on)return;r.dataset.on="1";
+  r.innerHTML=`<b>House Wi-Fi (router)</b><span class="sm">Restarts the router. Wi-Fi AND internet go down for everyone for about 3-5 minutes. The dashboard signs in to the router with your saved access code only when you press this.</span><button class="danger" data-restart="gateway">⟳ Restart router</button>
+    <div style="grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px"><span class="sm muted">Or restart just one Wi-Fi band (about 30 s, only devices on that band drop, internet stays up):</span>
+      <button data-restart="wifi24">⟳ Restart 2.4 GHz Wi-Fi</button><button data-restart="wifi5">⟳ Restart 5 GHz Wi-Fi</button></div>`}
 document.addEventListener("click",async e=>{const b=e.target.closest("button[data-restart]");if(!b)return;
   const w=b.dataset.restart;if(!confirm(RS_Q[w]))return;
   if(w==="laptop"&&!confirm("Are you sure? This reboots the computer now."))return;
+  if(w==="gateway"&&!confirm("Are you sure? Everyone in the house loses Wi-Fi and internet for a few minutes."))return;
   $("#rs-msg").textContent="Working…";b.disabled=true;
   const r=await api("/api/system/restart",{what:w});b.disabled=false;
   $("#rs-msg").textContent=r.error?"✖ "+r.error:"✔ "+r.msg;
@@ -1749,6 +2208,7 @@ function setView(v){
   document.title=(v==="overview"?"":document.querySelector(`nav.views a[data-view=${v}]`).firstChild.textContent.trim()+" · ")+"Network Command Center";
   menuOpen(false);
   if(S){charts();topo();liveCharts()}
+  if(S)viewExtras();
   if(changed)internetExtras();
   if(v==="pihole")loadLists();
   if(v==="guide")loadGuide();
@@ -1764,14 +2224,14 @@ async function events(){
 async function load(){
   try{
     [S,HIST]=await Promise.all([api("/api/status"),api("/api/history?hours="+$("#range").value)]);
-    if(S.version)$("#ver").textContent="v"+S.version;
+    if(S.version){$("#ver").textContent="v"+S.version;$("#ver").title="What's new? Click to replay the intro";introMaybe()}
     updBar(S.update);
     if(S.version)$("#bug-link").href="https://github.com/ollietech02/network-command-center/issues/new?template=bug_report.yml&version="+encodeURIComponent(S.version)+"&system="+encodeURIComponent(S.last&&S.last.sys&&S.last.sys.os==="windows"?"Windows":"Linux");
     const d=await api("/api/devices");DEV=d.devices;BLK=d.blocked||{};CAN_BLOCK=!!d.can_block;
     $("#ai-sub").textContent=S.config.ai?"rules + "+S.config.ai_name:"rule-based · AI off";
     $("#ask-ai").textContent=S.config.ai?"Ask "+S.config.ai_name:"Ask (rules)";
     loadExtras().catch(()=>{});if(!$("#al").innerHTML)alertsUI();if(!$("#set").innerHTML)settingsUI().then(speedUI).catch(()=>{});if(!$("#ra").innerHTML||VIEW==="security")remoteUI();internetExtras();
-    tiles();findings();sys();charts();topo();devices();macLookup();pihole();security();events();
+    tiles();findings();sys();charts();topo();devices();macLookup();pihole();security();events();gwRestartUI();if(!$("#ann").innerHTML)annUI();viewExtras();
     if(VIEW==="pihole"&&!LISTS)loadLists();
   }catch(e){$("#overall").outerHTML=`<span id="overall" class="chip crit"><span class="dot"></span>Dashboard backend unreachable</span>`}
 }
@@ -1843,14 +2303,14 @@ function qfeed(ph,mine){
   if(!S||!S.pihole.configured){$("#qfeed").innerHTML='<p class="note">Pi-hole is not linked yet.</p>';return}
   if(!ph.ok){$("#qfeed").innerHTML=`<p class="note">Pi-hole not answering${ph.error?" ("+esc(ph.error)+")":""}.</p>`;return}
   if(!ph.queries){$("#qfeed").innerHTML='<p class="note">The live query feed needs Pi-hole v6.</p>';return}
-  const sig=ph.queries.map(q=>q.t+q.domain+q.status+qName(q)).join("|")+!!S.pihole.lists;
+  const sig=ph.queries.map(q=>q.t+q.domain+q.status+qName(q)+(q.n||1)).join("|")+!!S.pihole.lists;
   if(sig===qSig){$("#qf-sub").textContent=`${ph.qpm!=null?ph.qpm+" / min · ":""}${ph.pct!=null?Number(ph.pct).toFixed(1)+"% blocked today":""}`;return}
   qSig=sig;  // redraw only when there's a new query, so the allow/block buttons don't get replaced every second
   const seen=new Set();
   const ed=S.pihole.lists;
   $("#qfeed").innerHTML=ph.queries.map(q=>{const id=q.t+q.domain;seen.add(id);
     const qa=ed&&q.domain?`<button class="qa" data-qd="${esc(q.domain)}" data-ql="${q.blocked?"allow":"deny"}" title="${q.blocked?"Allow":"Block"} ${esc(q.domain)}">${q.blocked?"allow":"block"}</button>`:"";
-    return`<div class="qrow ${q.blocked?"blk":""} ${lastQ.size&&!lastQ.has(id)?"fresh":""}"><span class="muted">${new Date(q.t*1000).toLocaleTimeString([], {hour12:false})}</span><span class="d" title="${esc(q.domain)}">${esc(q.domain)}</span><span class="${q.blocked?"":"muted"}" style="${q.blocked?"color:var(--serious)":""}">${q.blocked?"✖ blocked":esc((q.status||"").toLowerCase())}${qa}</span><span class="c">${esc(qName(q))} · ${esc(q.type)}${q.ms!=null?" · "+q.ms+" ms":""}</span></div>`}).join("")||`<p class="note">${QDEV?"No lookups from this device yet. It may be asleep, or using a different address.":"No queries yet."}</p>`;
+    return`<div class="qrow ${q.blocked?"blk":""} ${lastQ.size&&!lastQ.has(id)?"fresh":""}"><span class="muted">${new Date(q.t*1000).toLocaleTimeString([], {hour12:false})}</span><span class="d" title="${esc(q.domain)}${q.n>1?` (asked ${q.n} times recently)`:""}">${esc(q.domain)}${q.n>1?` <span class="muted" style="text-decoration:none">×${q.n}</span>`:""}</span><span class="${q.blocked?"":"muted"}" style="${q.blocked?"color:var(--serious)":""}">${q.blocked?"✖ blocked":esc((q.status||"").toLowerCase())}${qa}</span><span class="c">${esc(qName(q))} · ${esc(q.type)}${q.ms!=null?" · "+q.ms+" ms":""}</span></div>`}).join("")||`<p class="note">${QDEV?"No lookups from this device yet. It may be asleep, or using a different address.":"No queries yet."}</p>`;
   lastQ=seen;$("#qf-sub").textContent=`${ph.qpm!=null?ph.qpm+" / min · ":""}${ph.pct!=null?Number(ph.pct).toFixed(1)+"% blocked today":""}`;
 }
 function liveStart(){if(ES)return;ES=new EventSource("/api/live");ES.onmessage=e=>onFrame(JSON.parse(e.data));
