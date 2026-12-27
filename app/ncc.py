@@ -102,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "2.0.1"  # 2026-12-27: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))))
+VERSION = "2.0.2"  # 2026-12-27: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -550,12 +550,31 @@ def ha_announce(text):
     if not url or not HA_TOKEN_FILE.exists():
         raise RuntimeError("Home Assistant isn't set up for the dashboard (HA_URL and its token).")
     tok = HA_TOKEN_FILE.read_text().strip()
-    body = json.dumps({"message": text[:300], "chime": announce_cfg()["chime"]}).encode()
-    script = re.sub(r"[^a-z0-9_]", "", CFG["HA_ANNOUNCE_SCRIPT"].lower().split("script.")[-1]) or "alexa_announcement"
-    req = urllib.request.Request(url.rstrip("/") + f"/api/services/script/{script}", data=body, method="POST",
-                                 headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"})
+    hdr = {"Authorization": f"Bearer {tok}", "Content-Type": "application/json"}
+    chime = announce_cfg()["chime"]
+    # 2026-12-27: the script sends to the "Everywhere" group, which goes silent when that group is offline. So send
+    # straight to the Echos that are online (their notify.*_announce / *_speak entities), skipping offline ones.
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url.rstrip("/") + "/api/states", headers=hdr), timeout=15) as r:
+            states = json.loads(r.read())
+        end = "_announce" if chime else "_speak"
+        live = [x["entity_id"] for x in states if x["entity_id"].startswith("notify.") and x["entity_id"].endswith(end)
+                and x.get("state") != "unavailable"]
+        allg = [e for e in live if e.startswith("notify.everywhere")]
+        targets = allg or live
+    except (OSError, ValueError, KeyError, TypeError):
+        targets = None
+    if targets:
+        body = json.dumps({"entity_id": targets, "message": text[:300]}).encode()
+        path = "/api/services/notify/send_message"
+    else:  # couldn't tell (or none online): fall back to the Home Assistant script
+        body = json.dumps({"message": text[:300], "chime": chime}).encode()
+        script = re.sub(r"[^a-z0-9_]", "", CFG.get("HA_ANNOUNCE_SCRIPT", "alexa_announcement").lower().split("script.")[-1])
+        path = "/api/services/script/" + (script or "alexa_announcement")
+    req = urllib.request.Request(url.rstrip("/") + path, data=body, method="POST", headers=hdr)
     with urllib.request.urlopen(req, timeout=15) as r:
         r.read(256)
+    return targets
 
 
 def _spoken(msg):
@@ -2366,7 +2385,48 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-ATT = {"opener": None, "refused_until": 0}
+ATT = {"opener": None, "refused_until": 0, "iface": None}
+
+
+class _IfaceConn(http.client.HTTPConnection):
+    """HTTP to the gateway through one network interface (SO_BINDTODEVICE, no admin rights needed on Linux 5.7+)."""
+    def __init__(self, host, iface=None, **kw):
+        super().__init__(host, **kw)
+        self.iface = iface
+
+    def connect(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, 25, self.iface.encode())  # 25 = SO_BINDTODEVICE
+        s.settimeout(self.timeout)
+        s.connect((self.host, self.port))
+        self.sock = s
+
+
+class _IfaceHTTP(urllib.request.HTTPHandler):
+    def __init__(self, iface):
+        super().__init__()
+        self.iface = iface
+
+    def http_open(self, req):
+        return self.do_open(lambda host, **kw: _IfaceConn(host, iface=self.iface, **kw), req)
+
+
+def _other_lan_ifaces():
+    """Other interfaces of this computer on the gateway's network (e.g. Wi-Fi when the cable is the usual path)."""
+    if WIN:
+        return []
+    gw = default_gateway()
+    rc, out = run(["ip", "-o", "-4", "route", "get", gw], 5)
+    used = (re.search(r"\bdev (\S+)", out or "") or [None, None])[1]
+    rc, out = run(["ip", "-o", "-4", "addr", "show", "up"], 5)
+    found = []
+    for name, cidr in re.findall(r"^\d+: (\S+)\s+inet (\S+)", out or "", re.M):
+        try:
+            if name != used and name != "lo" and ipaddress.ip_address(gw) in ipaddress.ip_interface(cidr).network:
+                found.append(name)
+        except ValueError:
+            continue
+    return found
 
 
 def att_ready():
@@ -2387,7 +2447,8 @@ def att_page(path):
     if not att_ready():
         raise PermissionError("Gateway sign-in isn't set up (needs ROUTER=att and the access code in secrets.env).")
     if ATT["opener"] is None:
-        ATT["opener"] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _NoRedirect)
+        ATT["opener"] = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()), _NoRedirect,
+                                                    *([_IfaceHTTP(ATT["iface"])] if ATT.get("iface") else []))
     st, _, page = _att_get(path)
     if "hashpassword" not in page:
         return page
@@ -2418,12 +2479,38 @@ def gateway_restart():
     if not m or 'name="Restart"' not in page:
         raise RuntimeError("The gateway's restart page looks different than expected, so nothing was sent.")
     event("warn", "restart", "Router restart requested from the dashboard.", False)
-    try:
-        _att_get("/cgi-bin/restart.ha", urllib.parse.urlencode({"nonce": m.group(1), "Restart": "Restart"}).encode(), 20)
-    except OSError:
-        pass  # the gateway often drops the connection as it starts restarting
-    ATT["opener"] = None  # the session ends with the restart
-    return {"ok": True, "msg": "Restarting the router. Wi-Fi and internet are back in about 3-5 minutes."}
+    # 2026-12-27: the button used to say "restarting" even when the gateway ignored it. Now it answers the gateway's
+    # confirmation page if one comes back, and only says it's restarting once the gateway really goes offline.
+    nonce, sent = m.group(1), 0
+    for _ in range(3):
+        try:
+            st, loc, reply = _att_get("/cgi-bin/restart.ha", urllib.parse.urlencode({"nonce": nonce, "Restart": "Restart"}).encode(), 20)
+        except OSError:
+            break  # the gateway often drops the connection as it starts restarting
+        sent += 1
+        if loc and loc.startswith("/cgi-bin/"):
+            # it answers with a redirect to restarting.ha, and only restarts once that page is opened, like a browser does
+            try:
+                _att_get(loc, None, 20)
+            except OSError:
+                pass  # expected: it stops answering as it goes down
+            break
+        m2 = re.search(r'name="nonce" value="([0-9a-fA-F]+)"', reply or "")
+        if m2 and re.search(r'name="(Restart|Confirm|Yes)"', reply or ""):
+            nonce = m2.group(1)   # an "are you sure?" page: answer it
+            continue
+        break
+    gw = default_gateway()
+    for _ in range(20):           # up to about a minute for it to go offline
+        time.sleep(3)
+        rc, _o = run(["ping", "-c", "1", "-W", "1", gw], 3) if not WIN else (0, "")
+        if rc != 0:
+            ATT["opener"] = None  # the session ends with the restart
+            event("warn", "restart", "The router is restarting (requested from the dashboard).", False)
+            return {"ok": True, "msg": "The router is restarting now. Wi-Fi and internet are back in about 3-5 minutes."}
+    log(f"router restart: gateway still answering after {sent} request(s)")
+    raise RuntimeError("The router didn't restart. It ignored the request. Restart it by hand: unplug it for 10 "
+                       "seconds, or press Restart in its settings page (Device → Restart).")
 
 
 # ---- More from the gateway sign-in (2026-12-23): its own speed test, live connections per device, line health for
@@ -2617,6 +2704,29 @@ def gw_wifi_channels():
     return out
 
 
+def _att_follow(loc):
+    """The gateway answers a saved form with a redirect and may only apply it once that page is opened (a browser
+    follows it). Found 2026-12-27: the router restart did nothing until restarting.ha was opened."""
+    if loc and loc.startswith("/cgi-bin/"):
+        try:
+            _att_get(loc, None, 30)
+        except OSError:
+            pass
+
+
+def _wifi_post(sent):
+    """Post the Wi-Fi form. Some changes (turning a band off) first get a warning page whose Continue button must be
+    pressed, like a browser user would; without it the gateway keeps the old setting (found 2026-12-27)."""
+    _st, loc, _r = _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode(sent).encode(), 60)
+    if loc and "wifiwarn" in loc:
+        warn = att_page(loc)
+        m = re.search(r'(?is)<form[^>]*action="/cgi-bin/wconfig\.ha"[^>]*>.*?name="nonce" value="([0-9a-fA-F]+)".*?name="?Continue', warn)
+        if not m:
+            raise RuntimeError("The gateway showed a warning page the dashboard doesn't recognize, so nothing was changed.")
+        _st, loc, _r = _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode({"nonce": m.group(1), "Continue": "Continue"}).encode(), 60)
+    _att_follow(loc)
+
+
 def _wifi_save(field, value):
     """Change one field on the gateway's Wi-Fi form (everything else re-sent as the page shows it) and read it back."""
     page = att_page("/cgi-bin/wconfig.ha")
@@ -2628,8 +2738,8 @@ def _wifi_save(field, value):
         v = f.get(k)
         if v and set(v) <= set("*•●"):
             raise RuntimeError("The gateway hid the Wi-Fi passwords on its page, so saving could overwrite them. Nothing was changed.")
-    sent = [[k, (value if k == field else v)] for k, v in fields] + [["Save", "Save..."]]
-    _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode(sent).encode(), 60)
+    sent = [(k, (value if k == field else v)) for k, v in fields] + [("Save", "Save...")]  # urlencode needs tuples
+    _wifi_post(sent)
     time.sleep(3)
     return dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(field)
 
@@ -2642,22 +2752,43 @@ def gw_radio_restart(band):
         if dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(field) != "on":
             raise ValueError(f"The {band} GHz Wi-Fi is already off on the gateway, so there's nothing to restart.")
         event("warn", "restart", f"{band} GHz Wi-Fi restart requested from the dashboard.", False)
+        went_off = None
         try:
-            _wifi_save(field, "off")
-            time.sleep(5)
+            try:
+                went_off = _wifi_save(field, "off") == "off"   # 2026-12-27: check it really went off (like the router restart)
+            except OSError:
+                went_off = True   # the connection dropped while saving: the band went off and took this computer's path with it
+            if went_off:
+                time.sleep(5)
         finally:
-            for i in range(4):
-                try:
-                    if _wifi_save(field, "on") == "on":
-                        break
-                except Exception as e:
-                    log("radio back on failed, retrying:", type(e).__name__)
-                    ATT["opener"] = None
-                time.sleep(10)
-            else:
+            # 2026-12-27: if this computer reaches the gateway through an extender that rides on this band, turning
+            # the band off cuts the dashboard off too. Then try again through its other connection (e.g. its Wi-Fi).
+            alts = None
+            try:
+                for i in range(8):
+                    try:   # read first: if it never went off (or is already back), don't save the form again
+                        if dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(field) == "on" or _wifi_save(field, "on") == "on":
+                            break
+                    except Exception as e:
+                        log("radio back on failed, retrying:", type(e).__name__)
+                        if alts is None:
+                            alts = _other_lan_ifaces()
+                        ATT["iface"] = alts[i % len(alts)] if alts and isinstance(e, OSError) else ATT["iface"]
+                        ATT["opener"] = None
+                    time.sleep(5 if i < 2 else 10)
+                else:
+                    raise RuntimeError("back on failed")
+            except RuntimeError:
                 event("crit", "restart", f"The {band} GHz Wi-Fi didn't come back on after a restart. Turn it on at "
                       f"http://{default_gateway()} → Home Network → Wi-Fi → Advanced Options.", "phone")
                 raise RuntimeError(f"The {band} GHz Wi-Fi didn't come back on. You got a phone alert with how to turn it on.")
+            finally:
+                if ATT.get("iface"):
+                    log(f"{band} GHz Wi-Fi restart: reached the gateway through {ATT['iface']} while the band was off")
+                    ATT["iface"], ATT["opener"] = None, None
+    if not went_off:
+        log(f"{band} GHz Wi-Fi restart: the gateway kept the band on")
+        raise RuntimeError(f"The {band} GHz Wi-Fi didn't restart. The gateway ignored the request. Nothing else changed.")
     return {"ok": True, "msg": f"{band} GHz Wi-Fi restarted. Devices on it reconnect by themselves within about a minute."}
 
 
@@ -2682,8 +2813,8 @@ def gw_set_channel(band, ch):
         old = int(f[name] or 0)
         if old == ch:
             return {"ok": True, "msg": "It's already set to that."}
-        sent = [[k, (str(ch) if k == name else v)] for k, v in fields] + [["Save", "Save..."]]
-        _att_get("/cgi-bin/wconfig.ha", urllib.parse.urlencode(sent).encode(), 60)
+        sent = [(k, (str(ch) if k == name else v)) for k, v in fields] + [("Save", "Save...")]  # urlencode needs tuples
+        _wifi_post(sent)
         time.sleep(3)
         now = int(dict(_wifi_form(att_page("/cgi-bin/wconfig.ha"))[0]).get(name) or 0)
     if now != ch:

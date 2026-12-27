@@ -792,7 +792,7 @@ const fmtDur=s=>{s=Math.floor(s);const d=Math.floor(s/86400),h=Math.floor(s%8640
 const ago=ts=>ts?fmtDur(Date.now()/1000-ts)+" ago":"never";
 const chip=(lvl,txt)=>`<span class="chip ${lvl}"><span class="dot"></span>${esc(txt)}</span>`;
 const ICON={good:"✔",warn:"▲",crit:"✖",info:"•"};
-async function api(p,body){const r=await fetch(p,body?{method:"POST",headers:{"Content-Type":"application/json","X-NCC-Token":TOKEN},body:JSON.stringify(body)}:{});if(r.status===401){location.reload();return{}}const j=await r.json();if(r.status===403&&j.error==="forbidden")j.error="The dashboard was restarted. Press Ctrl+R to reload, then try again.";return j}
+async function api(p,body){let r;try{r=await fetch(p,body?{method:"POST",headers:{"Content-Type":"application/json","X-NCC-Token":TOKEN},body:JSON.stringify(body)}:{})}catch(x){return{error:"Couldn't reach the dashboard. Check the connection and try again."}}if(r.status===401){location.reload();return{}}let j;try{j=await r.json()}catch(x){return{error:`The dashboard sent back an unexpected answer (HTTP ${r.status}). Try again.`}}if(r.status===403&&j.error==="forbidden")j.error="The dashboard was restarted. Press Ctrl+R to reload, then try again.";return j}
 let S=null,DEV=[],HIST=[],LISTS=null,EDIT=null,BYIP={},BLK={},CAN_BLOCK=false;
 const isPriv=m=>!!(parseInt((m||"00")[1],16)&2);
 const dname=d=>d.label||d.name||"";
@@ -1270,6 +1270,7 @@ const INTRO=[
   {d:3600,i:"📶",t:"Wi-Fi channel advisor",p:"Finds the quietest channel for each radio, tells router from extender, and changes it with one tap."},
   {d:4400,i:"📋",t:"Reports for any internet company",p:"AT&T, Xfinity, Spectrum, Verizon, T-Mobile, Cox, Starlink and more. It guesses yours, says what to ask them to check, and shows how to send it.",c:["Outages on their side","Speed tests","How to send it"],v:"2.0.1"},
   {d:3800,i:"✉️",t:"Report emails on autopilot",p:"Every week, every month or any number of days: the report lands in your email, ready to forward. Only when there were problems, if you like.",c:["Every week","Every month","Every … days"],v:"2.0.1"},
+  {d:4200,i:"🛠️",t:"Buttons you can trust",p:"Block and Unblock no longer show a false error. Router and Wi-Fi restarts check that they really happened, and every button tells you when something goes wrong instead of going quiet.",c:["Block works cleanly","Restarts double-check","Clear messages"],v:"2.0.2"},
   {d:3600,i:"🔊",t:"Alexa announcements",p:"Important alerts spoken on every Echo, with quiet hours."},
   {d:3600,i:"🛡️",t:"Friend ad blocker controls",p:"Add, pause or remove friends who use your Pi-hole, and see their use."},
   {d:9e9,i:"🚀",t:"You're all set",p:"Everything's in place. Replay this any time by clicking the version number at the top.",end:1}];
@@ -1339,8 +1340,8 @@ document.addEventListener("click",async e=>{
   const t=e.target;
   if(t.id==="ws-add"){const r=await api("/api/sites",{action:"add",url:$("#ws-url").value,name:$("#ws-name").value});
     if(r.error){alert(r.error);return}$("#ws-url").value="";$("#ws-name").value="";sitesUI();setTimeout(sitesUI,15000);return}
-  if(t.id==="ws-check"){t.disabled=true;t.textContent="Checking…";await api("/api/sites",{action:"check"});t.disabled=false;t.textContent="⟳ Check now";sitesUI();return}
-  if(t.dataset.wsRm){if(!confirm("Stop checking this website?"))return;await api("/api/sites",{action:"remove",url:t.dataset.wsRm});sitesUI();return}
+  if(t.id==="ws-check"){t.disabled=true;t.textContent="Checking…";const r=await api("/api/sites",{action:"check"}).catch(x=>({error:String(x)}));t.disabled=false;t.textContent="⟳ Check now";if(r.error)alert(r.error);sitesUI();return}
+  if(t.dataset.wsRm){if(!confirm("Stop checking this website?"))return;const r=await api("/api/sites",{action:"remove",url:t.dataset.wsRm});if(r.error)alert(r.error);sitesUI();return}
   if(t.id==="wf-scan"){t.disabled=true;wifiUI(true);return}
 });
 document.addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.target.id==="ws-url"||e.target.id==="ws-name")){e.preventDefault();$("#ws-add").click()}});
@@ -1516,11 +1517,12 @@ document.addEventListener("click",async e=>{
   if(t.id==="wa-fun"){const on=t.textContent.startsWith("Turn on");
     if(!confirm(on?"Put the dashboard's address on the public internet?\n\nOnly people with an account (and web access on) can sign in.":"Take the dashboard off the public internet?\n\nIt keeps working on your Tailscale devices."))return;
     t.disabled=true;t.textContent="Working…";const r=await api("/api/web/funnel",{on});if(r.error)alert(r.error);remoteUI();return}
-  if(t.dataset.block){
+  const inWA=!!(t.closest&&t.closest("#wa"));
+  if(t.dataset.block&&inWA){
     if(!confirm("Block this device?\n\nIt's signed out now and can't sign in again (web or Tailscale) until you unblock it."))return;
     const ip=t.dataset.ip&&confirm(`Also block its IP address (${t.dataset.ip})?\n\nOK = yes, stronger: works even if they clear their browser.\nCancel = only this browser.\n\nCareful: everyone sharing that internet connection (same house, school or phone network) is blocked too.`);
     const r=await api("/api/sessions/block",{id:t.dataset.block,by_ip:!!ip});if(r.error)alert(r.error);remoteUI();return}
-  if(t.dataset.unblock!==undefined){if(!confirm("Unblock this device? It can sign in again (still needs a password and code)."))return;
+  if(t.dataset.unblock!==undefined&&inWA){if(!confirm("Unblock this device? It can sign in again (still needs a password and code)."))return;
     const r=await api("/api/blocked/remove",{n:+t.dataset.unblock});if(r.error)alert(r.error);remoteUI();return}
   if(t.dataset.sess||t.id==="wa-outall"){const all=t.id==="wa-outall";
     if(!confirm(all?"Sign out everyone on other devices? (This laptop stays signed in.)":"Sign out this session now?"))return;
@@ -2245,7 +2247,8 @@ async function events(){
 
 async function load(){
   try{
-    [S,HIST]=await Promise.all([api("/api/status"),api("/api/history?hours="+$("#range").value)]);
+    const [s2,h2]=await Promise.all([api("/api/status"),api("/api/history?hours="+$("#range").value)]);
+    if(!s2||s2.error||!h2||h2.error)throw new Error((s2&&s2.error)||(h2&&h2.error)||"no data");[S,HIST]=[s2,h2];
     if(S.version){$("#ver").textContent="v"+S.version;$("#ver").title="What's new? Click to replay the intro";introMaybe()}
     updBar(S.update);
     if(S.version)$("#bug-link").href="https://github.com/ollietech02/network-command-center/issues/new?template=bug_report.yml&version="+encodeURIComponent(S.version)+"&system="+encodeURIComponent(S.last&&S.last.sys&&S.last.sys.os==="windows"?"Windows":"Linux");
