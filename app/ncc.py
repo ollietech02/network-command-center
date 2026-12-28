@@ -72,12 +72,12 @@ def load_env(path):
 
 
 CFG = {
-    "BIND": "127.0.0.1", "PORT": "8088", "INTERVAL": "60", "DEVICE_INTERVAL": "60",
+    "BIND": "127.0.0.1", "PORT": "8088", "LAN_BIND": "", "INTERVAL": "60", "DEVICE_INTERVAL": "60",
     "GATEWAY": "", "WAN_TARGET": "1.1.1.1", "HTTPS_URL": "https://www.google.com/generate_204",
     "DNS_TEST_NAME": "example.com", "PIHOLE_URL": "", "PIHOLE_CONTROLS": "0", "PIHOLE_LISTS": "0", "PIHOLE_BLOCK": "0", "SYSTEM_CONTROLS": "0", "UPDATE_BUTTON": "1",
     "AI_ENABLED": "0", "AI_ASSISTANT": "", "AI_MODEL": "", "NTFY_URL": "", "DESKTOP_NOTIFY": "1", "SPEEDTEST_EVERY_MIN": "60",
     "RETENTION_DAYS": "30", "ADGUARD_URL": "", "ROUTER": "generic", "STYLE": "scifi", "REMOTE_DESKTOP": "0", "RDP_KIND": "gnome", "RDP_USER": "remote",
-    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15", "HA_ANNOUNCE_SCRIPT": "alexa_announcement",
+    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15", "HA_SSH": "", "HA_RESTART_CMD": "", "HA_FIX_AFTER": "240", "HA_ANNOUNCE_SCRIPT": "alexa_announcement",
 }
 CFG.update(load_env(BASE / "config" / "ncc.env"))
 SECRETS = load_env(Path.home() / ".config" / "ncc" / "secrets.env")
@@ -102,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "2.0.3"  # 2026-12-27: phone alerts with emoji in the title arrive (2.0.2: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))))))
+VERSION = "2.1.0"  # 2026-12-27: home Wi-Fi link (PIN, no guests), Private/Guest tags, Home Assistant auto-fix (2.0.3: phone alerts with emoji in the title arrive (2.0.2: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -173,6 +173,8 @@ def init_db():
             c.execute("ALTER TABLE devices ADD COLUMN dtype TEXT")
         if "maker" not in cols:
             c.execute("ALTER TABLE devices ADD COLUMN maker TEXT")
+        if "net" not in cols:  # which network: "private" (home Wi-Fi or cable) or "guest" (guest Wi-Fi)
+            c.execute("ALTER TABLE devices ADD COLUMN net TEXT")
 
 
 def kv_get(k, default=None):
@@ -900,12 +902,14 @@ def gateway_devices():
         conn = d.get("Connection Type", "")
         band = re.search(r"(2\.4|5) GHz", conn)
         sig = re.search(r"Wi-Fi (\d) bars", conn)
+        typ = re.search(r"Type:\s*(Guest|Home)", conn)
+        net = ("guest" if typ.group(1) == "Guest" else "private") if typ else ("private" if conn.startswith("Ethernet") else "")
         if conn.startswith("Wi-Fi"):
             conn_s = "Wi-Fi " + (band.group(0) if band else "")
         else:
             conn_s = conn.split("\n")[0].strip()
         devs.append({"mac": mac, "ip": ip, "name": name, "status": d.get("Status", ""),
-                     "last": d.get("Last Activity", ""), "conn": conn_s.strip(),
+                     "last": d.get("Last Activity", ""), "conn": conn_s.strip(), "net": net,
                      "signal": int(sig.group(1)) if sig else None})
     return devs
 
@@ -1007,20 +1011,20 @@ def refresh_devices():
             if row is None and not seen_now:
                 continue  # the gateway also lists devices that left long ago; only add ones that are here now
             if row is None:
-                c.execute("""INSERT INTO devices(mac, ip, name, vendor, conn, gw_status, gw_last, first_seen,
-                             last_seen, ping_ok, ping_ts, baseline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                          (mac, d["ip"], d["name"], vend[mac], d["conn"], d["status"], d["last"],
+                c.execute("""INSERT INTO devices(mac, ip, name, vendor, conn, net, gw_status, gw_last, first_seen,
+                             last_seen, ping_ok, ping_ts, baseline) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          (mac, d["ip"], d["name"], vend[mac], d["conn"], d.get("net", ""), d["status"], d["last"],
                            now, now if seen_now else None, None if pok is None else int(pok),
                            now if pok is not None else None, 0 if baseline_done else 1))
                 if baseline_done and seen_now:
                     new_devs.append(d)
             else:
                 c.execute("""UPDATE devices SET ip=COALESCE(NULLIF(?,''),ip), name=COALESCE(NULLIF(?,''),name),
-                             vendor=?, conn=COALESCE(NULLIF(?,''),conn), gw_status=?, gw_last=?,
+                             vendor=?, conn=COALESCE(NULLIF(?,''),conn), net=COALESCE(NULLIF(?,''),net), gw_status=?, gw_last=?,
                              last_seen=CASE WHEN ? THEN ? ELSE last_seen END,
                              ping_ok=COALESCE(?,ping_ok), ping_ts=CASE WHEN ? IS NULL THEN ping_ts ELSE ? END
                              WHERE mac=?""",
-                          (d["ip"], d["name"], vend[mac], d["conn"], d["status"], d["last"],
+                          (d["ip"], d["name"], vend[mac], d["conn"], d.get("net", ""), d["status"], d["last"],
                            int(seen_now), now, None if pok is None else int(pok), pok, now, mac))
     if not baseline_done:
         kv_set("device_baseline_done", True)
@@ -3875,7 +3879,7 @@ def maybe_check_sites(force=False):
 
 # ---------------------------------------------------------------- Home Assistant watcher (asked for 2026-12-21)
 # Every HA_EVERY seconds (default 15) it asks Home Assistant whether it's running. After HA_FAIL_N misses in a row it
-# sends a phone alert, and another when it's back. Read-only: it never restarts or changes anything.
+# sends a phone alert, and another when it's back. If HA_SSH + HA_RESTART_CMD are set, ha_autofix() restarts the app (see below).
 HA_STATE = {"fails": 0, "alerted": False, "since": None, "ok": None, "error": None, "ts": 0, "url": None}
 HA_TOKEN_FILE = Path.home() / ".config" / "ncc" / "ha-token"
 
@@ -3931,6 +3935,9 @@ def check_ha():
             elif now - HA_STATE.get("short_up", 0) >= 900:  # a quick restart: say it's back on, at most every 15 min
                 HA_STATE["short_up"] = now
                 event("info", "ha-up", f"Home Assistant is back on after a short restart or drop (about {mins} min).", "phone")
+        if HA_STATE.get("fixing"):
+            HA_STATE["fixing"] = None
+            event("info", "ha-fix", "The automatic restart worked: Home Assistant is running again.", "phone")
         HA_STATE.update({"fails": 0, "alerted": False, "since": None})
         return
     HA_STATE["fails"] += 1
@@ -3938,6 +3945,56 @@ def check_ha():
     if HA_STATE["fails"] >= max(1, int(CFG["HA_FAIL_N"] or 3)) and not HA_STATE["alerted"]:
         HA_STATE["alerted"] = True
         event("warn", "ha-down", f"{err}. Its automations won't run until it's back.", "phone")
+    ha_autofix(err, now)
+
+
+# Asked for 2026-12-27: if the box is on but Home Assistant isn't answering, restart just the Home Assistant app over
+# Tailscale SSH. Only the one fixed command from the config (checked against a short allowlist), once per 30 min.
+HA_FIX_OK = re.compile(r"(docker restart [\w.-]+|systemctl restart [\w@.-]+(\.service)?|ha core restart)")
+HA_FIX_COOLDOWN = 1800
+
+
+def ha_autofix(err, now):
+    target, cmd = CFG.get("HA_SSH", "").strip(), CFG.get("HA_RESTART_CMD", "").strip()
+    if not target or not cmd or not err.startswith("Home Assistant isn't answering, but its box is on"):
+        return
+    fix = HA_STATE.get("fixing")
+    if fix:
+        if not fix.get("warned") and now - fix["at"] > 300:  # tried, still down after 5 min
+            fix["warned"] = True
+            event("crit", "ha-fix", "The automatic Home Assistant restart didn't fix it. Unplug the Home Assistant box "
+                  "for 10 seconds and plug it back in.", "phone")
+        return
+    if now - (HA_STATE["since"] or now) < int(CFG.get("HA_FIX_AFTER") or 240):
+        return  # give it time to come back by itself (updates and restarts take a minute or two)
+    if now - int(kv_get("ha_fix_last", 0) or 0) < HA_FIX_COOLDOWN:
+        return
+    if not HA_FIX_OK.fullmatch(cmd) or not re.fullmatch(r"[\w.-]+@[\w.-]+", target):
+        log_once(("ha-fix-cfg",), "HA_RESTART_CMD / HA_SSH not in the allowed form; automatic restart skipped")
+        return
+    kv_set("ha_fix_last", now)
+    HA_STATE["fixing"] = {"at": now}
+    threading.Thread(target=_ha_fix_run, args=(target, cmd), daemon=True).start()
+
+
+def _ha_fix_run(target, cmd):
+    event("warn", "ha-fix", "Home Assistant isn't answering but its box is on. Restarting the Home Assistant app "
+          "automatically (over Tailscale).", "phone")
+    try:
+        r = subprocess.run(["tailscale", "ssh", target, "--"] + cmd.split(), stdin=subprocess.DEVNULL,
+                           capture_output=True, text=True, timeout=120)
+        rc = r.returncode
+    except subprocess.TimeoutExpired:
+        rc = "timeout"
+    except OSError as e:
+        rc = type(e).__name__
+    log(f"Home Assistant automatic restart: exit {rc}")  # the command's own output is not logged
+    if rc != 0:
+        if HA_STATE.get("fixing"):
+            HA_STATE["fixing"]["warned"] = True
+        event("crit", "ha-fix", "The dashboard couldn't restart Home Assistant over Tailscale"
+              f"{' (it timed out)' if rc == 'timeout' else ''}. Unplug the Home Assistant box for 10 seconds and plug "
+              "it back in.", "phone")
 
 
 
@@ -4488,7 +4545,44 @@ def status_body():
 
 
 # ---------------------------------------------------------------- HTTP
+LAN_UP = threading.Event()
+HOME_IP = {"v4": None, "at": 0}
+
+
+def _home_v4():
+    """The house's public IPv4 address, read from the gateway (cached 10 min; never logged or shown)."""
+    if time.time() - HOME_IP["at"] > 600:
+        HOME_IP["at"] = time.time()
+        try:
+            with ATT_LOCK:
+                page = att_page("/cgi-bin/broadbandstatistics.ha")
+            txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
+            m = re.search(r"Broadband IPv4 Address\D{0,15}(\d+\.\d+\.\d+\.\d+)", txt)
+            HOME_IP["v4"] = m.group(1) if m else HOME_IP["v4"]
+        except Exception as e:
+            log("home address check:", type(e).__name__)
+    return HOME_IP["v4"]
+
+
+def at_home(ip):
+    """Is a Funnel visitor really on the home network? Same public IPv4 as the house, or inside the home IPv6 /64."""
+    try:
+        a = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if a.version == 4:
+        return bool(_home_v4()) and ip == _home_v4()
+    rc, out = run(["ip", "-6", "-o", "addr", "show", "scope", "global"], 5)
+    nets = {ipaddress.ip_interface(x).network for x in re.findall(r"inet6 (\S+)", out or "")}
+    return any(a in ipaddress.ip_network(f"{n.network_address}/64", strict=False) for n in nets)
+
+
 class H(BaseHTTPRequestHandler):
+    lan = False  # True on the home-network listener (LanH): always treated as another device, PIN required
+
+    def _sec(self):
+        """Cookie flag: browsers drop Secure cookies on plain-http home-network addresses."""
+        return "" if self.lan else "Secure; "
     server_version = "ncc"
 
     def log_message(self, fmt, *a):
@@ -4496,15 +4590,21 @@ class H(BaseHTTPRequestHandler):
 
     def _host_ok(self):
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
+        if self.lan:
+            return host == CFG["LAN_BIND"]
         allowed = {"127.0.0.1", "localhost", "::1", CFG["BIND"]} | set(filter(None, CFG.get("ALLOWED_HOSTS", "").split(",")))
         return host in allowed
 
     def _remote(self):
-        """Came in through Tailscale serve (a proxy on this machine), not from a browser on the laptop."""
+        """Came in through Tailscale serve (a proxy on this machine) or the home-network listener, not from a browser on the laptop."""
+        if self.lan:
+            return True
         return bool(self.headers.get("X-Forwarded-For") or self.headers.get("Tailscale-User-Login")
                     or (self.headers.get("Host") or "").rsplit(":", 1)[0].endswith(".ts.net"))
 
     def _client_ip(self):
+        if self.lan:
+            return self.client_address[0]  # no proxy here, so headers a device sends are ignored
         return (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()  # the proxy appends the real one last
 
     def _manager(self):
@@ -4530,6 +4630,8 @@ class H(BaseHTTPRequestHandler):
         """Came from the open web through Tailscale Funnel rather than from one of your Tailscale devices."""
         if not self._remote():
             return False
+        if self.lan:
+            return False  # your own network: the PIN sign-in, like a Tailscale device
         if self.headers.get("Tailscale-Funnel-Request") or not self.headers.get("Tailscale-User-Login"):
             return True  # Tailscale only adds the user headers for your own devices (and strips any a visitor sends)
         try:
@@ -4546,7 +4648,7 @@ class H(BaseHTTPRequestHandler):
         if not getattr(self, "_new_dev", None):
             self._new_dev = secrets.token_urlsafe(24)
             self._extra = getattr(self, "_extra", []) + [("Set-Cookie", f"ncc_d={self._new_dev}; Path=/; Max-Age={5 * 365 * 86400}; "
-                                                                       "HttpOnly; Secure; SameSite=Strict")]
+                                                                       "HttpOnly; " + self._sec() + "SameSite=Strict")]
         return self._new_dev
 
     def _blocked(self):
@@ -4590,6 +4692,15 @@ class H(BaseHTTPRequestHandler):
         q = dict(x.split("=", 1) for x in self.path.split("?", 1)[1].split("&") if "=" in x) if "?" in self.path else {}
         if path in ("/icon-192.png", "/icon-512.png", "/apple-touch-icon.png"):
             return self._send(200, (STATIC / path.lstrip("/")).read_bytes(), "image/png")
+        if path in ("/", "/index.html") and q.get("stay") != "1" and LAN_UP.is_set() and self._public() \
+                and at_home(self._client_ip()):
+            # on the home Wi-Fi with the VPN off: go straight to the laptop (PIN sign-in) instead of the public route
+            self.send_response(302)
+            self.send_header("Location", f"http://{CFG['LAN_BIND']}:{CFG['PORT']}/")
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
         if not self._authed() and path not in ("/manifest.webmanifest", "/icon.svg"):
             if path.startswith("/api/"):
                 return self._send(401, {"error": "sign in"})
@@ -4838,7 +4949,7 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('web')}; HttpOnly; Secure; SameSite=Strict")
+            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('web')}; HttpOnly; {self._sec()}SameSite=Strict")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -4859,7 +4970,7 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('web')}; HttpOnly; Secure; SameSite=Strict")
+            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('web')}; HttpOnly; {self._sec()}SameSite=Strict")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -4876,12 +4987,13 @@ class H(BaseHTTPRequestHandler):
                 return self._send(403, {"error": str(e)})
             except ValueError:
                 return self._send(400, {"error": "bad request"})
-            event("info", "remote", f"Remote sign-in from {self.headers.get('Tailscale-User-Login') or 'Tailscale device'}.", False)
+            event("info", "remote", "Remote sign-in from " + (f"a device on the home network ({self._client_ip()})" if self.lan else
+                  (self.headers.get('Tailscale-User-Login') or 'Tailscale device')) + ".", False)
             body = json.dumps({"ok": True}).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('pin')}; HttpOnly; Secure; SameSite=Strict")
+            self.send_header("Set-Cookie", f"ncc_s={tok}; Path=/; Max-Age={session_length('pin')}; HttpOnly; {self._sec()}SameSite=Strict")
             self.end_headers()
             self.wfile.write(body)
             return
@@ -5210,6 +5322,8 @@ def main():
     threading.Thread(target=isp_loop, daemon=True).start()
     srv = ThreadingHTTPServer((CFG["BIND"], int(CFG["PORT"])), H)
     srv.daemon_threads = True
+    if CFG.get("LAN_BIND"):
+        threading.Thread(target=lan_server, daemon=True).start()
 
     def on_term(*_):
         # systemd reports "stopping" only when the whole computer is shutting down or rebooting
@@ -5222,6 +5336,78 @@ def main():
     signal.signal(signal.SIGTERM, on_term)
     log(f"NCC listening on http://{CFG['BIND']}:{CFG['PORT']}")
     srv.serve_forever()
+
+
+GUEST = {"macs": set(), "at": 0}
+
+
+def guest_macs():
+    """MACs the gateway lists on its guest Wi-Fi (Type: Guest), cached 2 min. Last good list kept if the gateway is slow."""
+    if time.time() - GUEST["at"] > 120:
+        GUEST["at"] = time.time()
+        try:
+            with ATT_LOCK:
+                page = att_page("/cgi-bin/devices.ha")
+            txt = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", page)))
+            GUEST["macs"] = {m.lower() for m in re.findall(
+                r"Type: Guest Name: .{0,80}? MAC Address ((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})", txt)}
+        except Exception as e:
+            log("guest list check:", type(e).__name__)
+    return GUEST["macs"]
+
+
+class LanH(H):
+    lan = True
+
+    def _lan_ok(self):
+        """Only devices on the home network itself, never the guest Wi-Fi (the router isolates guests too)."""
+        ip = self.client_address[0]
+        try:
+            a = ipaddress.ip_address(ip)
+            rc, out = run(["ip", "-o", "-4", "addr", "show"], 5)
+            if not any(a in ipaddress.ip_interface(x).network for x in re.findall(r"inet (\S+)", out or "")
+                       if ipaddress.ip_interface(x).ip == ipaddress.ip_address(CFG["LAN_BIND"])):
+                return False
+        except ValueError:
+            return False
+        rc, own = run(["ip", "-o", "-4", "addr", "show"], 5)
+        if ip in re.findall(r"inet ([\d.]+)/", own or ""):
+            return True  # the laptop itself (still needs the PIN here)
+        rc, out = run(["ip", "neigh", "show", ip], 5)
+        m = re.search(r"lladdr ((?:[0-9a-f]{2}:){5}[0-9a-f]{2})", out or "")
+        if not m:
+            return False  # can't tell which device it is: refuse
+        if m.group(1) in guest_macs():
+            log_once(("lan-guest", ip), f"home-network dashboard refused a guest Wi-Fi device ({ip})")
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._lan_ok():
+            self._extra = []
+            return self._send(403, "This dashboard isn't available on the guest Wi-Fi.", "text/plain; charset=utf-8")
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self._lan_ok():
+            self._extra = []
+            return self._send(403, {"error": "This dashboard isn't available on the guest Wi-Fi."})
+        return super().do_POST()
+
+
+def lan_server():
+    """The dashboard on the home network (http://LAN_BIND:PORT), PIN sign-in. Waits for the address if it isn't up yet."""
+    while not STOP.is_set():
+        try:
+            s = ThreadingHTTPServer((CFG["LAN_BIND"], int(CFG["PORT"])), LanH)
+        except OSError as e:
+            log_once(("lan-bind",), f"home-network address {CFG['LAN_BIND']} not available yet ({type(e).__name__}); retrying")
+            time.sleep(30)
+            continue
+        s.daemon_threads = True
+        LAN_UP.set()
+        log(f"NCC also listening on the home network at http://{CFG['LAN_BIND']}:{CFG['PORT']} (PIN sign-in)")
+        s.serve_forever()
 
 
 if __name__ == "__main__":

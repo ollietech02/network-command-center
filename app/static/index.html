@@ -1271,6 +1271,7 @@ const INTRO=[
   {d:4400,i:"📋",t:"Reports for any internet company",p:"AT&T, Xfinity, Spectrum, Verizon, T-Mobile, Cox, Starlink and more. It guesses yours, says what to ask them to check, and shows how to send it.",c:["Outages on their side","Speed tests","How to send it"],v:"2.0.1"},
   {d:3800,i:"✉️",t:"Report emails on autopilot",p:"Every week, every month or any number of days: the report lands in your email, ready to forward. Only when there were problems, if you like.",c:["Every week","Every month","Every … days"],v:"2.0.1"},
   {d:4200,i:"🛠️",t:"Buttons you can trust",p:"Block and Unblock no longer show a false error. Router and Wi-Fi restarts check that they really happened, and every button tells you when something goes wrong instead of going quiet.",c:["Block works cleanly","Restarts double-check","Clear messages"],v:"2.0.2"},
+  {d:4200,i:"🏠",t:"Home Wi-Fi, no VPN needed",p:"On your home Wi-Fi the app goes straight to the laptop and asks for your PIN. Guest Wi-Fi devices are kept out. Devices show if they are on your Private or Guest network, and a stuck Home Assistant gets restarted for you.",c:["Home link with PIN","Guests kept out","Home Assistant auto-fix"],v:"2.1.0"},
   {d:3600,i:"🔊",t:"Alexa announcements",p:"Important alerts spoken on every Echo, with quiet hours."},
   {d:3600,i:"🛡️",t:"Friend ad blocker controls",p:"Add, pause or remove friends who use your Pi-hole, and see their use."},
   {d:9e9,i:"🚀",t:"You're all set",p:"Everything's in place. Replay this any time by clicking the version number at the top.",end:1}];
@@ -1774,7 +1775,8 @@ function connText(d){const c=d.conn||"";let m;
   if((m=c.match(/^Ethernet\s*(?:LAN-?)?(\d+)?/i)))return{i:"🔌",t:"Cable"+(m[1]?" · port "+m[1]:"")};
   if(gwFamily(d))return{i:"🌐",t:gwLink()};
   return c?{i:"",t:c}:null}
-function connCell(d){const x=connText(d);return x?`<span title="${esc(d.conn||"The router's own internet side")}">${x.i} ${esc(x.t)}</span>`:`<span class="muted" title="The router didn't say how this device is connected">Unknown</span>`}
+function netChip(d){return d.net==="guest"?` <span class="chip warn" title="On the guest Wi-Fi: internet only, can't reach your other devices or this dashboard's home link">Guest</span>`:d.net==="private"?` <span class="chip good" title="On your home (private) network">Private</span>`:""}
+function connCell(d){const x=connText(d);return x?`<span title="${esc(d.conn||"The router's own internet side")}">${x.i} ${esc(x.t)}</span>${netChip(d)}`:`<span class="muted" title="The router didn't say how this device is connected">Unknown</span>`}
 function vendorCell(d){
   if(d.maker_user)return`${esc(d.maker)}${isPriv(d.mac)?` <span class="chip info" title="${PRIV_TIP}">private</span>`:""}`;
   return isPriv(d.mac)?`<span class="chip info" title="${PRIV_TIP}">private address</span>`:esc(d.vendor);
