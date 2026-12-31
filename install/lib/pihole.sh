@@ -1,6 +1,27 @@
 # Pi-hole v6 from its official GitHub repository (newest release tag), installed unattended with a
 # pre-filled config. Rolls back the DNS change if this computer can't look up names afterwards.
 
+# Fresh installs block with the NCC Blocklist (github.com/ollietech02/ncc-blocklist: StevenBlack + HaGeZi Pro + ads
+# caught slipping past them, updated daily) instead of Pi-hole's default list. Existing Pi-holes are never touched.
+NCC_LIST_URL="https://raw.githubusercontent.com/ollietech02/ncc-blocklist/main/ncc-blocklist.txt"
+pihole_use_ncc_list() {
+  say "  Switching Pi-hole to the NCC Blocklist (about 300,000 ad and tracker domains)..."
+  if ! curl -fsI --max-time 20 "$NCC_LIST_URL" >/dev/null; then
+    warn "Couldn't reach the NCC Blocklist; keeping Pi-hole's default list."
+    return 0
+  fi
+  if sudo pihole-FTL sqlite3 /etc/pihole/gravity.db \
+      "INSERT OR IGNORE INTO adlist (address, enabled, comment) VALUES ('$NCC_LIST_URL', 1, 'NCC Blocklist (added by the Network Command Center installer)');
+       UPDATE adlist SET enabled = 0 WHERE address LIKE '%StevenBlack/hosts%';" \
+     && sudo pihole -g >/dev/null 2>&1; then
+    ok "Pi-hole now uses the NCC Blocklist (Pi-hole's default list is switched off, not deleted)"
+  else
+    warn "Couldn't switch to the NCC Blocklist; Pi-hole keeps its default list."
+    sudo pihole-FTL sqlite3 /etc/pihole/gravity.db "UPDATE adlist SET enabled = 1 WHERE address LIKE '%StevenBlack/hosts%';" >/dev/null 2>&1 || true
+    sudo pihole -g >/dev/null 2>&1 || true
+  fi
+}
+
 install_pihole() {
   step "Installing Pi-hole (ad blocker)"
   if [ -e /etc/pihole/pihole.toml ] || [ -e /etc/pihole/setupVars.conf ]; then
@@ -38,6 +59,7 @@ TOML
     dig +short +time=3 @127.0.0.1 example.com | grep -q . || pihole_rollback "Pi-hole doesn't answer lookups"
     dig +short +time=3 example.com | grep -q . || pihole_rollback "this computer can't look up names through Pi-hole"
     ok "Pi-hole is running and answering"
+    pihole_use_ncc_list
   fi
 
   local pw

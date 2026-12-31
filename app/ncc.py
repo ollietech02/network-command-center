@@ -77,7 +77,7 @@ CFG = {
     "DNS_TEST_NAME": "example.com", "PIHOLE_URL": "", "PIHOLE_CONTROLS": "0", "PIHOLE_LISTS": "0", "PIHOLE_BLOCK": "0", "SYSTEM_CONTROLS": "0", "UPDATE_BUTTON": "1",
     "AI_ENABLED": "0", "AI_ASSISTANT": "", "AI_MODEL": "", "NTFY_URL": "", "DESKTOP_NOTIFY": "1", "SPEEDTEST_EVERY_MIN": "60",
     "RETENTION_DAYS": "30", "ADGUARD_URL": "", "ROUTER": "generic", "STYLE": "scifi", "REMOTE_DESKTOP": "0", "RDP_KIND": "gnome", "RDP_USER": "remote",
-    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15", "HA_SSH": "", "HA_RESTART_CMD": "", "HA_FIX_AFTER": "240", "HA_ANNOUNCE_SCRIPT": "alexa_announcement",
+    "HA_URL": "", "HA_MAC": "", "HA_FAIL_N": "3", "HA_EVERY": "15", "HA_SSH": "", "HA_RESTART_CMD": "", "HA_FIX_AFTER": "240", "SLIP_COLLECTOR": "https://collector.ncc-blocklist.workers.dev", "SLIP_PULL": "0", "HA_ANNOUNCE_SCRIPT": "alexa_announcement",
 }
 CFG.update(load_env(BASE / "config" / "ncc.env"))
 SECRETS = load_env(Path.home() / ".config" / "ncc" / "secrets.env")
@@ -102,7 +102,7 @@ def load_csrf():
 CSRF = load_csrf()
 STOP = threading.Event()
 LOCK = threading.Lock()
-VERSION = "2.1.0"  # 2026-12-27: home Wi-Fi link (PIN, no guests), Private/Guest tags, Home Assistant auto-fix (2.0.3: phone alerts with emoji in the title arrive (2.0.2: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26)))))))))))))
+VERSION = "2.2.0"  # 2026-12-31: NCC Blocklist for new Pi-hole installs, slipped-ad catcher with opt-in sharing, solid phone header (2.1.0: 2026-12-27: home Wi-Fi link (PIN, no guests), Private/Guest tags, Home Assistant auto-fix (2.0.3: phone alerts with emoji in the title arrive (2.0.2: button fixes (block/unblock false error, restarts verify, clear errors) (2.0.1: internet-provider report for any company (2.0: 2026-12-27: offline alerts, internet-provider report, Wi-Fi channel advisor, bedtime + downtime groups, Alexa announcements, friend ad blocker controls, AT&T gateway tools (sign-in, speed test, connections, channel + band restarts), live list folds repeats, 4 new looks, what's-new intro (2026-12-22: Home Assistant alerts within about a minute (1.9.2: 2026-12-21: Home Assistant up/down alerts, "Connected by" column, live device list, clearer network map (1.9.1: 2026-11-30: deleted and long-gone devices stay out of the inventory (1.9: 2026-11-29: live lookups for one device, delete devices from the inventory (1.8: 2026-11-18: AI answers on your own signed-in devices (1.7: 2026-11-18, Pi-hole DNS activity panel stacks on phones (1.6: 2026-11-16, phone menu button says Menu, LIVE text on phones (1.5: 2026-11-16, battery chip by LIVE, true battery %, iPad fixes; 1.4: 2026-11-13, phone layout with a ☰ menu, remote desktop sign-in steps, ports list; 1.2: 2026-11-04, default look, Display mode live DNS lookups + light theme (1.1: 2026-10-30, Pause, Debian/Pi remote desktop; 1.0: first official version, 2026-10-26))))))))))))))
 STATE = {"started": time.time(), "last": {}, "pihole": {"configured": False}, "devices": [],
          "gateway": {}, "security": {}, "listeners": []}
 
@@ -3531,6 +3531,214 @@ def isp_report(days=30, provider=None):
             "support_url": purl, "providers": [[k, v[0]] for k, v in PROVIDERS.items()]}
 
 
+# ---- Slipped-ad catcher (off until the person answers "Join?" in the Pi-hole tab): every 6 hours, look at the last
+# day of lookups devices made that Pi-hole let through, and block the ones well-known ad lists agree are ads. Added as
+# exact domains in the Default group (comment "NCC: slipped ad"). If they chose to share, only those domain names and a
+# random install id go to the NCC Blocklist collector (SLIP_COLLECTOR). Strict on purpose:
+#   - OISD Big (built to not break sites) + at least one of AdGuard DNS / HaGeZi Ultimate, or
+#   - AdGuard DNS + HaGeZi Ultimate and the name itself says ads / tracking / analytics / telemetry;
+#   - never: the allowlist, anything undone in the dashboard, checkout / anti-fraud / anti-bot / cookie-consent
+#     services, or core services (Apple, Google, YouTube, WhatsApp, Microsoft, Roblox...). At most 25 per run.
+SLIP_REFS = {
+    "OISD Big": "https://big.oisd.nl/domainswild2",
+    "AdGuard DNS": "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt",
+    "HaGeZi Ultimate": "https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/ultimate.txt",
+}
+SLIP_DIR = DATA / "slipref"
+SLIP_PROTECT = re.compile(
+    r"forter|signifyd|perimeterx|px-cdn|px-cloud|riskified|kount|siftscience|sift\.com|datadome|hcaptcha|recaptcha|"
+    r"arkoselabs|funcaptcha|captcha|paypal|stripe|braintree|adyen|klarna|affirm|afterpay|shopify|shop\.app|"
+    r"usercentrics|onetrust|cookielaw|trustarc|didomi|cookiebot|consensu|"
+    r"(^|\.)(apple|icloud|apple-cloudkit|mzstatic|cdn-apple|aaplimg|google|googleapis|gstatic|googleusercontent|"
+    r"youtube|googlevideo|ytimg|ggpht|whatsapp|whatsapp\.net|facebook|fbcdn|instagram|microsoft|windows|live|office|"
+    r"msftconnecttest|xboxlive|roblox|rbxcdn|amazon|amazonaws|cloudfront|akamai|akamaized|fastly|cloudflare|github|"
+    r"tailscale|netflix|nflxvideo|hulu|disneyplus|spotify|discord|bloxd)\.(com|net|io|org|co|tv)$")
+SLIP_NAMEWORDS = re.compile(r"(^|[.-])(ads?|adserver|adservice|adsystem|advert\w*|track\w*|analytics?|telemetry|metrics?|"
+                            r"pixel|beacon|stats?|events?|collect(or)?)([.-]|\d|$)")
+SLIP_LOCK = threading.Lock()
+
+
+def _slip_refs():
+    """name -> (domains, exceptions), refreshed once a day into data/slipref/."""
+    SLIP_DIR.mkdir(exist_ok=True)
+    out = {}
+    for name, url in SLIP_REFS.items():
+        f = SLIP_DIR / (re.sub(r"\W+", "-", name.lower()) + ".txt")
+        if not f.exists() or time.time() - f.stat().st_mtime > 86400:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "ncc-slipped-ads"})
+                with urllib.request.urlopen(req, timeout=120, context=ssl_ctx()) as r:
+                    data = r.read()
+                if len(data) > 100000:
+                    f.write_bytes(data)
+            except Exception as e:
+                log("slipped ads: couldn't refresh", name, type(e).__name__)
+        if not f.exists():
+            continue
+        s, ex = set(), set()
+        for line in f.read_text(errors="replace").splitlines():
+            line = line.strip().lower()
+            if not line or line[0] in "!#[":
+                continue
+            if line.startswith("@@||") and line.endswith("^"):
+                ex.add(line[4:-1])
+                continue
+            if line.startswith("||") and line.endswith("^"):
+                line = line[2:-1]
+            if not any(c in line for c in "/*$|^ "):
+                s.add(line)
+        out[name] = (s, ex)
+    return out
+
+
+def _slip_in(d, s):
+    p = d.split(".")
+    return any(".".join(p[i:]) in s for i in range(len(p) - 1))
+
+
+def slip_join():
+    """The person's answer to "Join?": {"block": bool, "share": bool, "id": 32 hex} or {} before they answer."""
+    return kv_get("slip_join", {}) or {}
+
+
+def slip_set_join(block, share):
+    j = slip_join()
+    j.update({"block": bool(block), "share": bool(block and share), "asked": int(time.time())})
+    j.setdefault("id", secrets.token_hex(16))  # random, says nothing about this computer
+    kv_set("slip_join", j)
+    event("info", "slipped-ads", "Slipped-ad catcher " + ("on" if j["block"] else "off")
+          + (", sharing ad domain names with the NCC Blocklist" if j["share"] else "") + ".", False)
+    return j
+
+
+def slip_report(domains):
+    """Send only domain names + the random install id to the shared collector. Failures are just logged."""
+    url = (CFG.get("SLIP_COLLECTOR") or "").rstrip("/")
+    if not url.startswith("https://"):
+        return
+    try:
+        body = json.dumps({"install": slip_join()["id"], "domains": domains[:50]}).encode()
+        req = urllib.request.Request(url + "/report", data=body, method="POST",
+                                     headers={"content-type": "application/json", "User-Agent": "ncc-slipped-ads"})
+        with urllib.request.urlopen(req, timeout=20, context=ssl_ctx()) as r:
+            r.read()
+    except Exception as e:
+        log("slipped ads: couldn't share with the NCC Blocklist:", type(e).__name__)
+
+
+def slip_candidates():
+    url = (CFG.get("SLIP_COLLECTOR") or "").rstrip("/")
+    try:
+        req = urllib.request.Request(url + "/candidates?min=3&days=30", headers={"User-Agent": "ncc-slipped-ads"})
+        with urllib.request.urlopen(req, timeout=30, context=ssl_ctx()) as r:
+            return (json.loads(r.read(2_000_000)) or {}).get("domains", [])[:2000]
+    except Exception as e:
+        log("slipped ads: couldn't read community reports:", type(e).__name__)
+        return []
+
+
+def slip_scan(apply=True):
+    """Find (and, with apply, block) slipped ads from the last 24 h. Returns the list of {d, why, n}."""
+    if not SLIP_LOCK.acquire(blocking=False):
+        return []
+    try:
+        if not CFG.get("PIHOLE_URL") or not SECRETS.get("PIHOLE_PASSWORD"):
+            return []
+        p = PiHole(CFG["PIHOLE_URL"], SECRETS["PIHOLE_PASSWORD"])
+        refs = _slip_refs()
+        if len(refs) < 3:
+            return []
+        join = slip_join()
+        if not join.get("block"):
+            return []
+        now = int(time.time())
+        seen = collections.Counter()
+        for h in range(24):
+            a = now - (h + 1) * 3600
+            for x in p.v6(f"/api/queries?from={a}&until={a + 3600}&length=10000").get("queries", []):
+                if x.get("status") in ("FORWARDED", "CACHE", "CACHE_STALE", "RETRIED", "IN_PROGRESS") \
+                        and (x.get("client") or {}).get("ip") not in ("127.0.0.1", "::1"):
+                    seen[str(x.get("domain") or "").lower()] += 1
+        allow = {d["domain"] for d in p.v6("/api/domains/allow/exact").get("domains", [])}
+        allow_rx = []
+        for d in p.v6("/api/domains/allow/regex").get("domains", []):
+            try:
+                allow_rx.append(re.compile(d["domain"].split(";", 1)[0]))
+            except re.error:
+                pass
+        added = kv_get("slip_added", [])
+        never = set(kv_get("slip_never", [])) | {a["d"] for a in added}
+        def lists_for(d):
+            """Which reference lists call d an ad; None if d may never be blocked automatically."""
+            if not re.fullmatch(r"[a-z0-9_.-]{3,253}", d) or "." not in d or d in never or d in allow \
+                    or any(r.search(d) for r in allow_rx) or SLIP_PROTECT.search(d):
+                return None
+            return [k for k, (s, ex) in refs.items() if _slip_in(d, s) and not _slip_in(d, ex)]
+        found = []
+        for d, n in seen.most_common():
+            hits = lists_for(d)
+            if hits is None:
+                continue
+            if ("OISD Big" in hits and len(hits) >= 2) or (len(hits) >= 2 and SLIP_NAMEWORDS.search(d)):
+                found.append({"d": d, "why": " + ".join(hits), "n": n})
+            if len(found) >= 25:
+                break
+        if join.get("share") and found:
+            slip_report([f["d"] for f in found])
+        # List maintainer only (SLIP_PULL=1): domains several joined installs reported. Still re-checked here, and
+        # one reference list must agree, so a few fake reports can't get a real site blocked.
+        if CFG.get("SLIP_PULL") == "1":
+            have = {f["d"] for f in found}
+            for c in slip_candidates():
+                d = str(c.get("d") or "").lower()
+                hits = lists_for(d) if d not in have else None
+                if hits:
+                    found.append({"d": d, "why": f"{int(c.get('installs') or 0)} installs + " + " + ".join(hits), "n": 0})
+                    have.add(d)
+                if len(found) >= 75:
+                    break
+        if apply and found:
+            for f in found:
+                try:
+                    p.v6("/api/domains/deny/exact", "POST", {"domain": f["d"], "groups": [0], "enabled": True,
+                                                            "comment": f"NCC: slipped ad ({f['why']})"})
+                    added.append({"d": f["d"], "why": f["why"], "ts": now})
+                except Exception as e:
+                    log("slipped ads: couldn't add a domain:", type(e).__name__)
+            kv_set("slip_added", added[-500:])
+            event("info", "slipped-ads", f"Caught {len(found)} ad domain(s) that slipped past the blocklist and blocked them: "
+                  + ", ".join(f["d"] for f in found[:5]) + ("…" if len(found) > 5 else "") + ". Undo any in the Pi-hole tab.", False)
+        kv_set("slip_last", {"ts": now, "found": len(found)})
+        return found
+    finally:
+        SLIP_LOCK.release()
+
+
+def slip_undo(domain):
+    added = kv_get("slip_added", [])
+    if domain not in {a["d"] for a in added}:
+        raise ValueError("That domain wasn't added by the slipped-ad catcher.")
+    p = PiHole(CFG["PIHOLE_URL"], SECRETS["PIHOLE_PASSWORD"])
+    try:
+        p.v6("/api/domains/deny/exact/" + urllib.parse.quote(domain, safe=""), "DELETE")
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+    kv_set("slip_added", [a for a in added if a["d"] != domain])
+    kv_set("slip_never", sorted(set(kv_get("slip_never", [])) | {domain}))
+    event("info", "slipped-ads", f"Unblocked {domain} (the slipped-ad catcher won't block it again).", False)
+
+
+def slip_loop():
+    time.sleep(600)
+    while True:
+        try:
+            slip_scan(True)
+        except Exception as e:
+            log("slipped ads scan failed:", type(e).__name__)
+        time.sleep(6 * 3600)
+
+
 # ---- Friend ad blocker controls: the optional friend-dns add-on (~/friend-dns) gives friends Pi-hole
 # ad blocking from anywhere. Here: see each friend's use today, turn them off/on, add or remove one. Passwords are never
 # shown: a new friend's link + password go to ~/.config/friend-dns/passwords/<name>.txt on the laptop.
@@ -4750,6 +4958,12 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/bedtimes":
             return self._send(200, {"groups": bed_groups(), "now": int(time.time()), "bedtimes": bedtimes(), "active": kv_get("bedtime_applied", []) or [],
                                     "can": isinstance(PIHOLE, PiHole) and CFG["PIHOLE_BLOCK"] == "1"})
+        if path == "/api/slipped":
+            if not self._manager():
+                return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+            j = slip_join()
+            return self._send(200, {"added": kv_get("slip_added", [])[::-1][:100], "last": kv_get("slip_last", {}),
+                                    "join": {"asked": bool(j.get("asked")), "block": bool(j.get("block")), "share": bool(j.get("share"))}})
         if path == "/api/friends":
             if not self._manager():
                 return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
@@ -5251,6 +5465,22 @@ class H(BaseHTTPRequestHandler):
                     return self._send(200, save_bedtime(body))
                 except ValueError as e:
                     return self._send(400, {"error": str(e)})
+            if path == "/api/slipped":
+                if not self._manager():
+                    return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
+                try:
+                    if body.get("action") == "undo":
+                        slip_undo(str(body.get("domain") or ""))
+                        return self._send(200, {"ok": True, "msg": "Unblocked. It won't be blocked automatically again."})
+                    if body.get("action") == "join":
+                        j = slip_set_join(body.get("block"), body.get("share"))
+                        return self._send(200, {"ok": True, "msg": "Saved." + (" Checking every 6 hours." if j["block"] else " It's off.")})
+                    if body.get("action") == "scan":
+                        f = slip_scan(True)
+                        return self._send(200, {"ok": True, "msg": f"Checked the last day: blocked {len(f)} new slipped ad domain(s)."})
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
+                return self._send(400, {"error": "Unknown action."})
             if path == "/api/friends":
                 if not self._manager():
                     return self._send(403, {"error": "Only on the laptop or one of your Tailscale devices."})
@@ -5320,6 +5550,8 @@ def main():
     threading.Thread(target=ha_loop, daemon=True).start()
     threading.Thread(target=bedtime_loop, daemon=True).start()
     threading.Thread(target=isp_loop, daemon=True).start()
+    if CFG.get("PIHOLE_URL"):
+        threading.Thread(target=slip_loop, daemon=True).start()
     srv = ThreadingHTTPServer((CFG["BIND"], int(CFG["PORT"])), H)
     srv.daemon_threads = True
     if CFG.get("LAN_BIND"):

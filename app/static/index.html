@@ -530,6 +530,9 @@ button.eye:hover,button.eye:focus-visible{opacity:1}
 button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:var(--cyan)}
 /* ---- phones: a short header with a menu button; the tabs and header buttons open from it */
 #menu-btn,#menu-bg{display:none}
+/* phones and tablets: the header reaches up under the clock/battery (safe area). A see-through, blurred header there
+   smeared whatever scrolled under it, so it's solid on touch screens. */
+@media (pointer:coarse),(max-width:1000px){header,:root[data-style] header{background:var(--bg)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}}
 @media (max-width:700px){
   header{gap:8px;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))}
   .brand{letter-spacing:.12em;font-size:12px}
@@ -722,6 +725,7 @@ button.eye,button.eye:hover{border:0;color:var(--muted)}button.eye:hover{color:v
     <p class="note">Which devices try ads and trackers the most. Smart TVs and Windows PCs usually top the list. A high number is normal and doesn't mean the device is infected.</p>
   </section>
   <section class="panel c6" data-v="only pihole"><h2>Friend ad blocker <span class="sub">friends who use your Pi-hole from anywhere</span></h2><div id="fr"></div></section>
+  <section class="panel c6" data-v="only pihole"><h2>Slipped ads caught <span class="sub">ads that got past the blocklist, blocked automatically</span></h2><div id="slp"></div></section>
   <section class="panel c6" data-v="security"><h2>Security watch</h2><div id="sec"></div></section>
 
   <!-- assistant + tools -->
@@ -1189,6 +1193,28 @@ document.addEventListener("change",async e=>{const t=e.target;if(!t.closest||!t.
 document.addEventListener("click",async e=>{if(e.target.id!=="ann-test")return;$("#ann-msg").textContent="Sending…";
   const r=await api("/api/announce/test",{});$("#ann-msg").textContent=r.error?"✖ "+r.error:"✔ Sent. You should hear it in a few seconds."});
 // ---- Friend ad blocker: list, today's use, on/off, add, remove. Passwords are never shown here.
+async function slipUI(){const el=$("#slp");if(!el)return;const r=await api("/api/slipped");
+  if(r.error){el.innerHTML=`<p class="note">${esc(r.error)}</p>`;return}
+  const L=r.last||{},J=r.join||{};
+  const joinBox=`<div class="card" style="margin-bottom:10px;padding:10px">
+    <b>${J.asked?"Slipped-ad settings":"🛡️ Want this computer to catch ads that slip past your blocklist?"}</b>
+    <label style="display:block;margin-top:6px"><input type="checkbox" id="slp-block" ${J.asked?(J.block?"checked":""):"checked"}> Block slipped ads on my Pi-hole automatically</label>
+    <label style="display:block"><input type="checkbox" id="slp-share" ${J.asked?(J.share?"checked":""):"checked"}> Share their domain names with the NCC Blocklist so everyone gets them</label>
+    <p class="note">Sharing sends only ad domain names (like ads.example.com) and a random number for this install. Never your devices, addresses, or the sites you visit. Domains go on the shared list only after 3+ homes report them and ad lists agree.</p>
+    <button id="slp-join">${J.asked?"Save":"Join"}</button>${J.asked?"":' <button id="slp-no" class="sm">No thanks</button>'}</div>`;
+  if(!J.asked){el.innerHTML=joinBox;return}
+  el.innerHTML=joinBox+`<div class="tbl-wrap" style="max-height:280px;overflow:auto"><table><thead><tr><th>Domain</th><th>Lists that call it an ad</th><th>Blocked</th><th></th></tr></thead><tbody>
+    ${r.added.map(a=>`<tr><td><code>${esc(a.d)}</code></td><td class="sm">${esc(a.why)}</td><td class="sm">${ago(a.ts)}</td><td><button class="sm" data-slpundo="${esc(a.d)}">Undo</button></td></tr>`).join("")||'<tr><td colspan="4" class="muted">Nothing caught yet.</td></tr>'}
+    </tbody></table></div>
+    <p class="sm" style="margin-top:8px"><button id="slp-scan">🔎 Check now</button> <span id="slp-msg" class="sm muted">${L.ts?`Last check ${ago(L.ts)}: ${L.found} new.`:"Checks every 6 hours."}</span></p>
+    <p class="note">Every 6 hours this computer looks at what your devices looked up in the last day that Pi-hole let through, and blocks the domains that well-known ad lists (OISD, AdGuard, HaGeZi Ultimate) agree are ads. It never blocks your allowlist, checkout and anti-fraud services, cookie pop-ups, or big services like Apple, Google, YouTube and Roblox. Something broke? Press Undo and it's never blocked automatically again.</p>`}
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("#slp-join,#slp-no");if(!b||!b.closest("#slp"))return;
+  b.disabled=true;const no=b.id==="slp-no";const r=await api("/api/slipped",{action:"join",block:!no&&$("#slp-block").checked,share:!no&&$("#slp-share").checked});
+  await slipUI();if(r.error)alert(r.error)});
+document.addEventListener("click",async e=>{const b=e.target.closest&&e.target.closest("[data-slpundo],#slp-scan");if(!b||!b.closest("#slp"))return;
+  b.disabled=true;if(b.id==="slp-scan"){$("#slp-msg").textContent="Checking the last day of lookups (about a minute)…"}
+  const r=await api("/api/slipped",b.id==="slp-scan"?{action:"scan"}:{action:"undo",domain:b.dataset.slpundo});await slipUI();
+  $("#slp-msg").textContent=r.error?"✖ "+r.error:"✔ "+r.msg});
 async function friendsUI(){const el=$("#fr");if(!el)return;const r=await api("/api/friends");
   if(r.error){el.innerHTML=`<p class="note">${esc(r.error)}</p>`;return}
   if(!r.installed){el.closest("section").classList.add("nofeat");return}
@@ -1826,7 +1852,7 @@ let BED={},BEDON=[],BGROUPS=[],BGNOW=0,BGEDIT=null;const DAYN=["Mon","Tue","Wed"
 // panels for features that aren't set up get .nofeat (setView resets el.hidden on every tab change)
 function viewExtras(){const gw=!!(S.config||{}).gw_restart;
   ["#gwc"].forEach(x=>{const e=$(x);if(e)e.closest("section").classList.toggle("nofeat",!gw)});
-  if(VIEW==="devices")loadBed();if(VIEW==="pihole")friendsUI();if(VIEW==="internet"&&gw){if(!$("#gws").innerHTML)gwSpeedUI();gwConnUI()}}
+  if(VIEW==="devices")loadBed();if(VIEW==="pihole"){friendsUI();slipUI()}if(VIEW==="internet"&&gw){if(!$("#gws").innerHTML)gwSpeedUI();gwConnUI()}}
 async function loadBed(){const r=await api("/api/bedtimes");if(r&&r.bedtimes){BED=r.bedtimes;BEDON=r.active||[];BGROUPS=r.groups||[];BGNOW=r.now;if(BGEDIT===null)groupsUI()}}
 function groupsUI(){const el=$("#bg");if(!el)return;const nm=m=>{const d=DEV.find(x=>x.mac===m);return d?dname(d)||m:m};
   const fmt=t=>new Date(t*1000).toLocaleTimeString([], {hour:"numeric",minute:"2-digit"});

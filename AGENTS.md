@@ -29,6 +29,9 @@ This file tells you how the project works, how to check on it, how to fix common
 - One Python program, standard library only (no pip packages): `app/ncc.py`. It checks the internet every minute
   (ping, a website, DNS), lists devices on the network, talks to the ad blocker, runs speed tests, sends alerts, and
   serves the web page `app/static/index.html` at **http://127.0.0.1:8088** (only this computer can open it).
+- Slipped-ad catcher (Pi-hole only, off until the person answers the "Join?" box in the Pi-hole tab): every 6 hours
+  it blocks domains that got past the blocklist and that well-known ad lists agree are ads (Undo in the same panel). If
+  they also chose to share, only those domain names and a random install id go to `SLIP_COLLECTOR`.
 - Once a day it reads the project's public release list on GitHub (`api.github.com`) to tell the person when a newer
   version is out (setting `update_check`; Tools & settings → Updates). Nothing about the computer is sent. Its
   **Update now** button (computer itself or Tailscale only) backs up to `backups/before-update-*`, then updates with
